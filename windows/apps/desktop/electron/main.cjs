@@ -1,0 +1,3485 @@
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Notification,
+  clipboard,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  safeStorage,
+  session,
+  shell,
+  systemPreferences
+} = require('electron')
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const http = require('node:http')
+const https = require('node:https')
+const net = require('node:net')
+const path = require('node:path')
+const { fileURLToPath, pathToFileURL } = require('node:url')
+const { execFileSync, spawn } = require('node:child_process')
+const { isWindowsBinaryPathInWsl, isWslEnvironment } = require('./bootstrap-platform.cjs')
+const { runBootstrap } = require('./bootstrap-runner.cjs')
+const { canImportHermesCli, verifyHermesCli } = require('./backend-probes.cjs')
+const { createReformedAdapter, redactUrl } = require('./reformed-adapter.cjs')
+const { acquireSingleInstance } = require('./single-instance.cjs')
+const {
+  migrateHermesData,
+  readMigratedSessions,
+  readMigratedConfig,
+  readMigratedSkills,
+  readMigratedMemory,
+  readStateDbSessions
+} = require('./migrate.cjs')
+const {
+  DATA_URL_READ_MAX_BYTES,
+  DEFAULT_FETCH_TIMEOUT_MS,
+  TEXT_PREVIEW_SOURCE_MAX_BYTES,
+  encryptDesktopSecret: encryptDesktopSecretStrict,
+  resolveReadableFileForIpc,
+  resolveTimeoutMs
+} = require('./hardening.cjs')
+
+let nodePty = null
+
+try {
+  nodePty = require('node-pty')
+} catch {
+  // Packaged builds set `files:` in package.json, which excludes node_modules
+  // from the asar.  Workspace dedup also hoists this native dep to the repo
+  // root's node_modules, out of reach of electron-builder's collector.  We
+  // ship a minimal copy under resources/native-deps/ via extraResources +
+  // scripts/stage-native-deps.cjs; resolve from there when the normal
+  // require() fails.  Dev mode never reaches this branch -- the hoisted
+  // resolve succeeds via Node's normal module lookup.
+  try {
+    const path = require('node:path')
+    const resourcesPath = process.resourcesPath
+    if (resourcesPath) {
+      nodePty = require(path.join(resourcesPath, 'native-deps', 'node-pty'))
+    }
+  } catch {
+    nodePty = null
+  }
+}
+
+// 与官方 Hermes 共存：独立应用名与 userData 目录（%APPDATA%\Hermes Reformed），
+// 必须在任何 app.getPath('userData') / 单实例锁之前设置。
+const APP_NAME = 'Hermes Reformed'
+app.setName(APP_NAME)
+const USER_DATA_OVERRIDE = process.env.HERMES_DESKTOP_USER_DATA_DIR
+if (USER_DATA_OVERRIDE) {
+  const resolvedUserData = path.resolve(USER_DATA_OVERRIDE)
+  fs.mkdirSync(resolvedUserData, { recursive: true })
+  app.setPath('userData', resolvedUserData)
+} else {
+  const separatedUserData = path.join(app.getPath('appData'), APP_NAME)
+  fs.mkdirSync(separatedUserData, { recursive: true })
+  app.setPath('userData', separatedUserData)
+}
+
+// 单实例锁必须在独立 userData 设置之后获取：第二个实例只负责把已有窗口
+// 还原/显示并聚焦，然后退出，避免两个实例同时写同一份 state.json。
+const { hasSingleInstanceLock } = acquireSingleInstance({
+  app,
+  getMainWindow: () => mainWindow
+})
+
+const PORT_FLOOR = 9120
+const PORT_CEILING = 9199
+const DEV_SERVER = process.env.HERMES_DESKTOP_DEV_SERVER
+const IS_PACKAGED = app.isPackaged
+const IS_MAC = process.platform === 'darwin'
+const IS_WINDOWS = process.platform === 'win32'
+const IS_WSL = isWslEnvironment()
+const APP_ROOT = app.getAppPath()
+const SOURCE_REPO_ROOT = path.resolve(APP_ROOT, '../..')
+
+// Build-time install stamp -- the git ref this .exe was built against.
+//
+// Written by apps/desktop/scripts/write-build-stamp.cjs during `npm run build`
+// and bundled into packaged apps via electron-builder's extraResources entry,
+// so the runtime stamp ends up at process.resourcesPath/install-stamp.json
+// after install. The bootstrap runner (Phase 1D) reads it to know which
+// commit to clone when running install.ps1 stages at first launch.
+//
+// Returns null when the file is missing (dev runs from a checkout where
+// build hasn't been invoked, or schema mismatch). Callers must handle null.
+//
+// Schema:
+//   { schemaVersion: 1, commit, branch, builtAt, dirty, source }
+const INSTALL_STAMP_SCHEMA_VERSION = 1
+function loadInstallStamp() {
+  // Try packaged location first (resources/install-stamp.json), then the
+  // dev/local build output (apps/desktop/build/install-stamp.json) so
+  // someone running `npm run start` after a local `npm run build` also
+  // sees a stamp without needing a packaged build.
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'install-stamp.json') : null,
+    path.join(APP_ROOT, 'build', 'install-stamp.json')
+  ].filter(Boolean)
+  for (const p of candidates) {
+    try {
+      const raw = fs.readFileSync(p, 'utf8')
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && typeof parsed.commit === 'string' && parsed.commit.length >= 7) {
+        if (parsed.schemaVersion !== INSTALL_STAMP_SCHEMA_VERSION) {
+          console.warn(
+            `[hermes] install-stamp.json schemaVersion ${parsed.schemaVersion} != expected ${INSTALL_STAMP_SCHEMA_VERSION}; ignoring`
+          )
+          continue
+        }
+        return Object.freeze({
+          schemaVersion: parsed.schemaVersion,
+          commit: parsed.commit,
+          branch: parsed.branch || null,
+          builtAt: parsed.builtAt || null,
+          dirty: Boolean(parsed.dirty),
+          source: parsed.source || null,
+          path: p
+        })
+      }
+    } catch {
+      // Either ENOENT or malformed JSON; try the next candidate
+    }
+  }
+  return null
+}
+const INSTALL_STAMP = loadInstallStamp()
+if (INSTALL_STAMP) {
+  console.log(
+    `[hermes] install stamp: ${INSTALL_STAMP.commit.slice(0, 12)}${INSTALL_STAMP.branch ? ` (${INSTALL_STAMP.branch})` : ''}${INSTALL_STAMP.dirty ? ' [DIRTY]' : ''} from ${INSTALL_STAMP.source || 'unknown'}`
+  )
+} else if (IS_PACKAGED) {
+  // Dev builds without a stamp are normal; packaged builds without one
+  // mean the bootstrap won't know what to clone. Surface clearly.
+  console.error(
+    '[hermes] WARNING: no install-stamp.json found in packaged build. First-launch bootstrap will not have a pinned ref to install.'
+  )
+}
+
+// HERMES_HOME — the user-facing root for everything Hermes-related. Mirrors
+// scripts/install.ps1's $HermesHome and scripts/install.sh's $HERMES_HOME.
+//
+// Defaults:
+//   Windows: %LOCALAPPDATA%\hermes (matches install.ps1)
+//   macOS / Linux: ~/.hermes (matches install.sh)
+//
+// Special case for Windows: if the user has a legacy ~/.hermes directory
+// (e.g., from a prior pip install or a manual setup) AND no
+// %LOCALAPPDATA%\hermes yet, prefer the legacy path so we don't orphan their
+// existing config / sessions / .env. New installs go to %LOCALAPPDATA%.
+//
+// HERMES_DESKTOP_USER_DATA_DIR (used by test:desktop:fresh) puts the sandbox
+// HERMES_HOME beneath the throwaway userData dir so a fresh-install run never
+// touches the user's real ~/.hermes / %LOCALAPPDATA%\hermes.
+function resolveHermesHome() {
+  if (process.env.HERMES_HOME) return path.resolve(process.env.HERMES_HOME)
+  if (USER_DATA_OVERRIDE) return path.join(path.resolve(USER_DATA_OVERRIDE), 'hermes-home')
+  if (IS_WINDOWS && process.env.LOCALAPPDATA) {
+    const localappdata = path.join(process.env.LOCALAPPDATA, 'hermes')
+    const legacy = path.join(app.getPath('home'), '.hermes')
+    // Migrate transparently to LOCALAPPDATA, but honour an existing legacy
+    // ~/.hermes setup (no LOCALAPPDATA install yet) so users don't lose state.
+    if (!directoryExists(localappdata) && directoryExists(legacy)) return legacy
+    return localappdata
+  }
+  return path.join(app.getPath('home'), '.hermes')
+}
+
+const HERMES_HOME = resolveHermesHome()
+// ACTIVE_HERMES_ROOT — the canonical mutable Hermes install. Same path
+// install.ps1 / install.sh use, so a desktop-only user and a CLI-only user end
+// up with identical layouts and can share one install.
+const ACTIVE_HERMES_ROOT = path.join(HERMES_HOME, 'hermes-agent')
+// VENV_ROOT — venv lives inside the repo, exactly like install.ps1 does it.
+const VENV_ROOT = path.join(ACTIVE_HERMES_ROOT, 'venv')
+// BOOTSTRAP_COMPLETE_MARKER — written by the first-launch bootstrap runner
+// (Phase 1D) after install.ps1 has completed all stages and the user has
+// finished initial configuration. Presence of this marker means the install
+// is in a known-good state and we can skip the bootstrap flow on subsequent
+// boots, going straight to `resolveHermesBackend()`. Missing or stale marker
+// means we re-run the bootstrap; install.ps1's stages are idempotent so a
+// re-run on an already-good install just discovers everything in place.
+//
+// We deliberately put the marker INSIDE ACTIVE_HERMES_ROOT (not alongside)
+// so that deleting the checkout to start fresh also deletes the marker --
+// avoids the confusing "marker exists but checkout is gone" state.
+const BOOTSTRAP_COMPLETE_MARKER = path.join(ACTIVE_HERMES_ROOT, '.hermes-bootstrap-complete')
+const BOOTSTRAP_MARKER_SCHEMA_VERSION = 1
+
+const DESKTOP_CONNECTION_CONFIG_PATH = path.join(app.getPath('userData'), 'connection.json')
+// desktop.log lives under HERMES_HOME/logs/ so it sits next to agent.log,
+// errors.log, gateway.log produced by hermes_logging.setup_logging — one log
+// directory per user, regardless of which UI surface produced the line.
+const DESKTOP_LOG_PATH = path.join(HERMES_HOME, 'logs', 'desktop.log')
+const DESKTOP_LOG_FLUSH_MS = 120
+const DESKTOP_LOG_BUFFER_MAX_CHARS = 64 * 1024
+const BOOT_FAKE_MODE = process.env.HERMES_DESKTOP_BOOT_FAKE === '1'
+const BOOT_FAKE_STEP_MS = (() => {
+  const raw = Number.parseInt(String(process.env.HERMES_DESKTOP_BOOT_FAKE_STEP_MS || ''), 10)
+  if (!Number.isFinite(raw) || raw <= 0) return 650
+  return Math.max(120, raw)
+})()
+const TITLEBAR_HEIGHT = 34
+const MACOS_TRAFFIC_LIGHTS_HEIGHT = 14
+const WINDOW_BUTTON_POSITION = {
+  x: 24,
+  y: TITLEBAR_HEIGHT / 2 - MACOS_TRAFFIC_LIGHTS_HEIGHT / 2
+}
+// Width Electron reserves for the Windows/Linux native min/max/close cluster
+// when `titleBarOverlay` is enabled. The OS paints these buttons in the
+// top-right corner of the renderer; we have to leave that much room on the
+// right edge so our system tools (file browser, haptics, settings) don't sit
+// underneath them. macOS uses left-side traffic lights instead and reports a
+// position via getWindowButtonPosition(), so this width is non-zero only on
+// non-macOS platforms.
+const NATIVE_OVERLAY_BUTTON_WIDTH = 144
+const APP_ICON_PATHS = [
+  path.join(APP_ROOT, 'public', 'apple-touch-icon.png'),
+  path.join(APP_ROOT, 'dist', 'apple-touch-icon.png'),
+  path.join(unpackedPathFor(APP_ROOT), 'dist', 'apple-touch-icon.png')
+]
+
+let rendererTitleBarTheme = null
+const terminalSessions = new Map()
+
+function isHexColor(value) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+}
+
+function getTitleBarOverlayOptions() {
+  if (IS_MAC) {
+    return { height: TITLEBAR_HEIGHT }
+  }
+
+  if (rendererTitleBarTheme) {
+    return {
+      color: rendererTitleBarTheme.background,
+      height: TITLEBAR_HEIGHT,
+      symbolColor: rendererTitleBarTheme.foreground
+    }
+  }
+
+  const useDarkColors = nativeTheme.shouldUseDarkColors
+
+  return {
+    color: useDarkColors ? '#111111' : '#f7f7f7',
+    height: TITLEBAR_HEIGHT,
+    symbolColor: useDarkColors ? '#f7f7f7' : '#242424'
+  }
+}
+
+const MEDIA_MIME_TYPES = {
+  '.avi': 'video/x-msvideo',
+  '.bmp': 'image/bmp',
+  '.flac': 'audio/flac',
+  '.gif': 'image/gif',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.m4a': 'audio/mp4',
+  '.mkv': 'video/x-matroska',
+  '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg; codecs=opus',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.wav': 'audio/wav',
+  '.webm': 'video/webm',
+  '.webp': 'image/webp'
+}
+
+const PREVIEW_HTML_EXTENSIONS = new Set(['.html', '.htm'])
+const PREVIEW_WATCH_DEBOUNCE_MS = 120
+const LOCAL_PREVIEW_HOSTS = new Set(['0.0.0.0', '127.0.0.1', '::1', '[::1]', 'localhost'])
+const TEXT_PREVIEW_MAX_BYTES = 512 * 1024
+const PREVIEW_LANGUAGE_BY_EXT = {
+  '.c': 'c',
+  '.conf': 'ini',
+  '.cpp': 'cpp',
+  '.css': 'css',
+  '.csv': 'csv',
+  '.go': 'go',
+  '.graphql': 'graphql',
+  '.h': 'c',
+  '.hpp': 'cpp',
+  '.html': 'html',
+  '.java': 'java',
+  '.js': 'javascript',
+  '.json': 'json',
+  '.jsx': 'jsx',
+  '.kt': 'kotlin',
+  '.lua': 'lua',
+  '.md': 'markdown',
+  '.mjs': 'javascript',
+  '.py': 'python',
+  '.rb': 'ruby',
+  '.rs': 'rust',
+  '.sh': 'shell',
+  '.sql': 'sql',
+  '.svg': 'xml',
+  '.toml': 'toml',
+  '.ts': 'typescript',
+  '.tsx': 'tsx',
+  '.txt': 'text',
+  '.xml': 'xml',
+  '.yaml': 'yaml',
+  '.yml': 'yaml',
+  '.zsh': 'shell'
+}
+
+function looksBinary(buffer) {
+  if (!buffer.length) return false
+
+  let suspicious = 0
+
+  for (const byte of buffer) {
+    if (byte === 0) return true
+    // Allow common whitespace controls: tab, LF, CR.
+    if (byte < 32 && byte !== 9 && byte !== 10 && byte !== 13) suspicious += 1
+  }
+
+  return suspicious / buffer.length > 0.12
+}
+
+function previewFileMetadata(filePath, mimeType) {
+  let byteSize = 0
+  let binary = false
+
+  try {
+    const stat = fs.statSync(filePath)
+    byteSize = stat.size
+
+    if (!mimeType.startsWith('image/')) {
+      const fd = fs.openSync(filePath, 'r')
+
+      try {
+        const sample = Buffer.alloc(Math.min(byteSize, 4096))
+        const bytesRead = fs.readSync(fd, sample, 0, sample.length, 0)
+        binary = looksBinary(sample.subarray(0, bytesRead))
+      } finally {
+        fs.closeSync(fd)
+      }
+    }
+  } catch {
+    // Metadata is best-effort; the read handlers surface hard errors later.
+  }
+
+  return {
+    binary,
+    byteSize,
+    large: byteSize > TEXT_PREVIEW_MAX_BYTES
+  }
+}
+
+app.setName(APP_NAME)
+app.setAboutPanelOptions({
+  applicationName: APP_NAME,
+  copyright: 'Copyright © 2026 Nous Research'
+})
+
+let mainWindow = null
+let hermesProcess = null
+let connectionPromise = null
+// Latched bootstrap failure: when the first-launch install fails, we hold
+// onto the error so subsequent startHermes() calls (e.g. the renderer's
+// ensureGatewayOpen retrying after the WS won't open) return the same error
+// instead of re-running install.ps1 in a hot loop. Cleared explicitly by
+// the renderer's "Reload and retry" path or by quitting the app.
+let bootstrapFailure = null
+let connectionConfigCache = null
+const hermesLog = []
+const previewWatchers = new Map()
+let previewShortcutActive = false
+let desktopLogBuffer = ''
+let desktopLogFlushTimer = null
+let desktopLogFlushPromise = Promise.resolve()
+let bootProgressState = {
+  error: null,
+  fakeMode: BOOT_FAKE_MODE,
+  message: '等待启动 Hermes 后端',
+  phase: 'idle',
+  progress: 0,
+  running: false,
+  timestamp: Date.now()
+}
+
+function flushDesktopLogBufferSync() {
+  if (!desktopLogBuffer) return
+  const chunk = desktopLogBuffer
+  desktopLogBuffer = ''
+
+  try {
+    fs.mkdirSync(path.dirname(DESKTOP_LOG_PATH), { recursive: true })
+    fs.appendFileSync(DESKTOP_LOG_PATH, chunk)
+  } catch {
+    // Logging must never block app startup/shutdown.
+  }
+}
+
+function flushDesktopLogBufferAsync() {
+  if (!desktopLogBuffer) return desktopLogFlushPromise
+  const chunk = desktopLogBuffer
+  desktopLogBuffer = ''
+
+  desktopLogFlushPromise = desktopLogFlushPromise
+    .then(async () => {
+      await fs.promises.mkdir(path.dirname(DESKTOP_LOG_PATH), { recursive: true })
+      await fs.promises.appendFile(DESKTOP_LOG_PATH, chunk)
+    })
+    .catch(() => {
+      // Logging must never crash the desktop shell.
+    })
+
+  return desktopLogFlushPromise
+}
+
+function scheduleDesktopLogFlush() {
+  if (desktopLogFlushTimer) return
+  desktopLogFlushTimer = setTimeout(() => {
+    desktopLogFlushTimer = null
+    void flushDesktopLogBufferAsync()
+  }, DESKTOP_LOG_FLUSH_MS)
+}
+
+function rememberLog(chunk) {
+  const text = String(chunk || '').trim()
+  if (!text) return
+  const lines = text.split(/\r?\n/).map(line => `[hermes] ${line}`)
+  hermesLog.push(...lines)
+  if (hermesLog.length > 300) {
+    hermesLog.splice(0, hermesLog.length - 300)
+  }
+
+  desktopLogBuffer += `${lines.join('\n')}\n`
+
+  if (desktopLogBuffer.length >= DESKTOP_LOG_BUFFER_MAX_CHARS) {
+    if (desktopLogFlushTimer) {
+      clearTimeout(desktopLogFlushTimer)
+      desktopLogFlushTimer = null
+    }
+    void flushDesktopLogBufferAsync()
+
+    return
+  }
+
+  scheduleDesktopLogFlush()
+}
+
+function openExternalUrl(rawUrl) {
+  const raw = String(rawUrl || '').trim()
+  if (!raw) return false
+
+  let parsed
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return false
+  }
+
+  if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) {
+    return false
+  }
+
+  const url = parsed.toString()
+
+  if (IS_WSL) {
+    rememberLog(`[link] opening via WSL→Windows: ${url}`)
+    const proc = spawn('cmd.exe', ['/c', 'start', '""', url], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    })
+    proc.on('error', error => {
+      rememberLog(`[link] cmd.exe start failed: ${error.message}; falling back to xdg-open`)
+      shell.openExternal(url).catch(fallback => rememberLog(`[link] xdg-open failed: ${fallback.message}`))
+    })
+    proc.unref()
+
+    return true
+  }
+
+  shell.openExternal(url).catch(error => rememberLog(`[link] openExternal failed: ${error.message}`))
+
+  return true
+}
+
+function ensureWslWindowsFonts() {
+  if (!IS_WSL) return
+
+  const fontsDir = ['/mnt/c/Windows/Fonts', '/mnt/c/windows/fonts'].find(candidate => {
+    try {
+      return fs.statSync(candidate).isDirectory()
+    } catch {
+      return false
+    }
+  })
+  if (!fontsDir) return
+
+  try {
+    const confDir = path.join(app.getPath('home'), '.config', 'fontconfig', 'conf.d')
+    const confPath = path.join(confDir, '99-hermes-wsl-windows-fonts.conf')
+    let existing = ''
+    try {
+      existing = fs.readFileSync(confPath, 'utf8')
+    } catch {
+      existing = ''
+    }
+    if (existing.includes(fontsDir)) return
+
+    fs.mkdirSync(confDir, { recursive: true })
+    fs.writeFileSync(
+      confPath,
+      `<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n  <dir>${fontsDir}</dir>\n</fontconfig>\n`
+    )
+    rememberLog(`[fonts] wired WSL Windows fonts for renderer: ${fontsDir}`)
+
+    const cache = spawn('fc-cache', ['-f', fontsDir], { detached: true, stdio: 'ignore' })
+    cache.on('error', () => undefined)
+    cache.unref()
+  } catch (error) {
+    rememberLog(`[fonts] WSL font setup skipped: ${error.message}`)
+  }
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+function clampBootProgress(value) {
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return 0
+  return Math.max(0, Math.min(100, Math.round(numeric)))
+}
+
+function broadcastBootProgress() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { webContents } = mainWindow
+  if (!webContents || webContents.isDestroyed()) return
+  webContents.send('hermes:boot-progress', bootProgressState)
+}
+
+// Bootstrap-event broadcast channel + state. The bootstrap runner emits a
+// stream of events (manifest, stage, log, complete, failed) that the renderer
+// install overlay subscribes to. We also keep a running snapshot:
+//   - manifest: the stage list (rendered as a checklist in the overlay)
+//   - stages:   per-stage state ('pending' | 'running' | 'succeeded' |
+//               'skipped' | 'failed') keyed by stage name
+//   - active:   true while a bootstrap is in flight; false otherwise
+//   - error:    last 'failed' event's error message
+//   - log:      bounded ring buffer of the last 200 log lines for the
+//               "Show details" affordance in the overlay
+//
+// The snapshot is queryable via the hermes:bootstrap:get IPC handler so a
+// reloaded renderer (e.g. devtools reload during dev) recovers state.
+// Bootstrap log ring: bounded buffer so a long install (npm + playwright
+// downloads can emit thousands of lines) doesn't grow unbounded in memory
+// AND so the renderer's getBootstrapState() reply stays a reasonable size.
+// We keep enough to cover an entire failed stage's transcript so the
+// 'Copy output' button gives the user actually-actionable context, not
+// just the last few lines.
+const BOOTSTRAP_LOG_RING_MAX = 500
+let bootstrapState = {
+  active: false,
+  manifest: null,
+  stages: {},
+  error: null,
+  log: [],
+  startedAt: null,
+  completedAt: null,
+  unsupportedPlatform: null
+}
+
+function broadcastBootstrapEvent(ev) {
+  if (ev.type === 'manifest') {
+    bootstrapState.manifest = ev
+    bootstrapState.active = true
+    bootstrapState.startedAt = bootstrapState.startedAt || Date.now()
+    bootstrapState.stages = {}
+    for (const stage of ev.stages || []) {
+      bootstrapState.stages[stage.name] = { state: 'pending', json: null, durationMs: null, error: null }
+    }
+  } else if (ev.type === 'stage') {
+    bootstrapState.stages[ev.name] = {
+      state: ev.state,
+      durationMs: ev.durationMs ?? null,
+      json: ev.json ?? null,
+      error: ev.error ?? null
+    }
+  } else if (ev.type === 'log') {
+    bootstrapState.log.push({ ts: Date.now(), stage: ev.stage || null, line: ev.line })
+    if (bootstrapState.log.length > BOOTSTRAP_LOG_RING_MAX) {
+      bootstrapState.log.splice(0, bootstrapState.log.length - BOOTSTRAP_LOG_RING_MAX)
+    }
+  } else if (ev.type === 'complete') {
+    bootstrapState.active = false
+    bootstrapState.completedAt = Date.now()
+    bootstrapState.error = null
+    bootstrapState.unsupportedPlatform = null
+  } else if (ev.type === 'failed') {
+    bootstrapState.active = false
+    bootstrapState.error = ev.error || '未知错误'
+  } else if (ev.type === 'unsupported-platform') {
+    bootstrapState.active = false
+    bootstrapState.unsupportedPlatform = {
+      platform: ev.platform,
+      activeRoot: ev.activeRoot,
+      installCommand: ev.installCommand,
+      docsUrl: ev.docsUrl
+    }
+  }
+
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { webContents } = mainWindow
+  if (!webContents || webContents.isDestroyed()) return
+  webContents.send('hermes:bootstrap:event', ev)
+}
+
+function getBootstrapState() {
+  return bootstrapState
+}
+
+function updateBootProgress(update, options = {}) {
+  const nextProgressRaw =
+    typeof update.progress === 'number' ? clampBootProgress(update.progress) : bootProgressState.progress
+  const nextProgress = options.allowDecrease ? nextProgressRaw : Math.max(bootProgressState.progress, nextProgressRaw)
+
+  bootProgressState = {
+    ...bootProgressState,
+    ...update,
+    error: update.error === undefined ? bootProgressState.error : update.error,
+    fakeMode: BOOT_FAKE_MODE || Boolean(update.fakeMode),
+    progress: nextProgress,
+    timestamp: Date.now()
+  }
+
+  if (update.message) {
+    rememberLog(`[boot] ${update.message}`)
+  }
+
+  broadcastBootProgress()
+}
+
+async function advanceBootProgress(phase, message, progress) {
+  updateBootProgress({
+    phase,
+    message,
+    progress,
+    running: true,
+    error: null
+  })
+
+  if (BOOT_FAKE_MODE) {
+    await sleep(BOOT_FAKE_STEP_MS)
+  }
+}
+
+function fileExists(filePath) {
+  try {
+    return fs.statSync(filePath).isFile()
+  } catch {
+    return false
+  }
+}
+
+function directoryExists(filePath) {
+  try {
+    return fs.statSync(filePath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function unpackedPathFor(filePath) {
+  return filePath.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked')
+}
+
+function findOnPath(command) {
+  if (!command) return null
+
+  if (path.isAbsolute(command) || command.includes(path.sep) || (IS_WINDOWS && command.includes('/'))) {
+    if (!fileExists(command)) return null
+    if (isWindowsBinaryPathInWsl(command, { isWsl: IS_WSL })) return null
+    return command
+  }
+
+  const pathEntries = String(process.env.PATH || '')
+    .split(path.delimiter)
+    .filter(Boolean)
+  const extensions = IS_WINDOWS
+    ? ['', ...(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)]
+    : ['']
+
+  for (const entry of pathEntries) {
+    for (const extension of extensions) {
+      const candidate = path.join(entry, `${command}${extension}`)
+      if (fileExists(candidate)) return candidate
+    }
+  }
+
+  return null
+}
+
+function isCommandScript(command) {
+  return IS_WINDOWS && /\.(cmd|bat)$/i.test(command || '')
+}
+
+function normalizeExecutablePathForCompare(commandPath) {
+  if (!commandPath) return null
+
+  let resolved = path.resolve(String(commandPath))
+  try {
+    resolved = fs.realpathSync.native ? fs.realpathSync.native(resolved) : fs.realpathSync(resolved)
+  } catch {
+    // Fallback to path.resolve() above.
+  }
+
+  return IS_WINDOWS ? resolved.toLowerCase() : resolved
+}
+
+function looksLikeDesktopAppBinary(commandPath) {
+  if (!IS_WINDOWS || !commandPath) return false
+
+  const normalizedCandidate = normalizeExecutablePathForCompare(commandPath)
+  const normalizedCurrentExec = normalizeExecutablePathForCompare(process.execPath)
+  if (normalizedCandidate && normalizedCurrentExec && normalizedCandidate === normalizedCurrentExec) {
+    return true
+  }
+
+  let resolved = path.resolve(String(commandPath))
+  try {
+    resolved = fs.realpathSync.native ? fs.realpathSync.native(resolved) : fs.realpathSync(resolved)
+  } catch {
+    // Keep resolved path fallback.
+  }
+
+  const resourcesDir = path.join(path.dirname(resolved), 'resources')
+  return (
+    fileExists(path.join(resourcesDir, 'app.asar')) || directoryExists(path.join(resourcesDir, 'app.asar.unpacked'))
+  )
+}
+
+function isHermesSourceRoot(root) {
+  return directoryExists(root) && fileExists(path.join(root, 'hermes_cli', 'main.py'))
+}
+
+function findPythonForRoot(root) {
+  const override = process.env.HERMES_DESKTOP_PYTHON
+  if (override && fileExists(override)) return override
+
+  const relativePaths = IS_WINDOWS
+    ? [path.join('.venv', 'Scripts', 'python.exe'), path.join('venv', 'Scripts', 'python.exe')]
+    : [path.join('.venv', 'bin', 'python'), path.join('venv', 'bin', 'python')]
+
+  for (const relativePath of relativePaths) {
+    const candidate = path.join(root, relativePath)
+    if (fileExists(candidate)) return candidate
+  }
+
+  return findSystemPython()
+}
+
+function findSystemPython() {
+  if (!IS_WINDOWS) {
+    // POSIX systems: PATH lookup is safe.
+    for (const command of ['python3', 'python']) {
+      const candidate = findOnPath(command)
+      if (candidate) return candidate
+    }
+    return null
+  }
+
+  // Windows: PATH-based detection has TWO landmines we have to dodge.
+  //
+  //  (1) The Microsoft Store "Python stub" lives at
+  //      %LOCALAPPDATA%\Microsoft\WindowsApps\python.exe and is on PATH
+  //      by default on modern Windows. It's a redirector that opens the
+  //      Store window if no Store Python is installed. Running it for
+  //      `-m venv` would either succeed (real Store install — fine) or
+  //      pop the Store dialog (bad UX during boot).
+  //  (2) `py.exe` (Python launcher) is missing from per-user installs
+  //      that didn't check the launcher option, so PATH-only checks
+  //      miss real Python 3.13 installs (user-reported case).
+  //
+  // We also restrict ourselves to Python 3.11–3.13. 3.14 is the latest
+  // CPython but several Hermes deps (notably pywinpty's Rust-built
+  // windows_x86_64_msvc crate) don't yet publish 3.14 wheels, and
+  // `pip install -e .` falls back to source-build, which fails without
+  // a Rust toolchain. install.ps1 sidesteps this by pinning to 3.11
+  // via uv; until we add the same uv-managed Python pathway here, the
+  // simplest fix is to refuse 3.14 detection and let the NSIS prereq
+  // page offer to install 3.11 alongside.
+  //
+  // Strategy: probe in three passes, in order from most-precise to
+  // least-precise, and ONLY use PATH lookup as a last resort after
+  // confirming the candidate isn't the WindowsApps redirector.
+  //
+  //  Pass 1: PEP 514 registry — every standards-compliant Python
+  //          installer registers itself at SOFTWARE\Python\PythonCore.
+  //          The MS Store stub does NOT register here, so a hit means
+  //          a real Python install. Versions are explicit so we
+  //          inherently filter 3.14 out.
+  //  Pass 2: Filesystem probe of standard install locations
+  //          (Program Files, LocalAppData\Programs\Python). Same
+  //          version filtering by directory name.
+  //  Pass 3: PATH lookup of `py.exe` (the launcher itself never
+  //          triggers the Store) — but call it with a version flag so
+  //          we resolve to a SPECIFIC supported version, not whatever
+  //          py.exe's default is (which on a 3.14-only box would be
+  //          3.14).
+
+  const SUPPORTED_VERSIONS = ['3.11', '3.12', '3.13']
+  const SUPPORTED_VERSIONS_NO_DOT = ['311', '312', '313']
+
+  // Pass 1: registry. Use `reg query` since main process doesn't have
+  // a reliable in-process registry API across all electron versions.
+  for (const hive of ['HKLM', 'HKCU']) {
+    for (const version of SUPPORTED_VERSIONS) {
+      try {
+        const out = execFileSync(
+          'reg',
+          ['query', `${hive}\\SOFTWARE\\Python\\PythonCore\\${version}\\InstallPath`, '/ve', '/reg:64'],
+          { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+        )
+        // Output format: "    (Default)    REG_SZ    C:\Path\To\Python\"
+        const match = out.match(/REG_SZ\s+(.+?)\s*$/m)
+        if (match) {
+          const installPath = match[1].trim()
+          const pythonExe = path.join(installPath, 'python.exe')
+          if (fileExists(pythonExe)) return pythonExe
+        }
+      } catch {
+        // Key not present — try next.
+      }
+    }
+  }
+
+  // Pass 2: filesystem probe of standard locations.
+  const programFiles = process.env['ProgramFiles'] || 'C:\\Program Files'
+  const localAppData = process.env.LOCALAPPDATA || ''
+  for (const versionDir of SUPPORTED_VERSIONS_NO_DOT) {
+    const systemWide = path.join(programFiles, `Python${versionDir}`, 'python.exe')
+    if (fileExists(systemWide)) return systemWide
+    if (localAppData) {
+      const perUser = path.join(localAppData, 'Programs', 'Python', `Python${versionDir}`, 'python.exe')
+      if (fileExists(perUser)) return perUser
+    }
+  }
+
+  // Pass 3: py.exe with explicit version flag. The launcher itself is
+  // safe to invoke (no Store popup) and `py -3.13 -c "import sys;
+  // print(sys.executable)"` resolves to the actual python.exe path of
+  // the requested version. We try in version-priority order so the
+  // first hit wins.
+  const pyExe = findOnPath('py.exe')
+  if (pyExe) {
+    for (const version of SUPPORTED_VERSIONS) {
+      try {
+        const out = execFileSync(pyExe, [`-${version}`, '-c', 'import sys; print(sys.executable)'], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore']
+        })
+        const candidate = out.trim()
+        if (candidate && fileExists(candidate)) return candidate
+      } catch {
+        // py couldn't find that version — try next.
+      }
+    }
+  }
+
+  // We deliberately do NOT fall back to plain `python.exe` on PATH.
+  // Without a way to verify the version safely (running `python -V`
+  // risks the Microsoft Store popup), accepting whatever's there
+  // could land us on 3.14 and trigger the Rust-build-from-source
+  // failure. Better to return null and let the NSIS prereq page
+  // offer to install a known-good 3.11 via winget.
+  return null
+}
+
+// findGitBash — locate bash.exe on Windows. Hermes' terminal tool requires
+// bash (POSIX shell), and on Windows that's almost always Git for Windows'
+// bundled Git Bash. We check the same set of locations tools/environments/
+// local.py:_find_bash() checks at runtime, so a positive result here means
+// the agent will be able to start a terminal too.
+//
+// On non-Windows hosts bash is part of the OS and this just returns the
+// first bash on PATH.
+function findGitBash() {
+  if (!IS_WINDOWS) {
+    return findOnPath('bash')
+  }
+
+  // install.ps1 drops PortableGit at %LOCALAPPDATA%\hermes\git\... — checked
+  // first so users who installed via install.ps1 are detected before we
+  // start probing system-wide locations.
+  const localAppData = process.env.LOCALAPPDATA || ''
+  const candidates = []
+  if (localAppData) {
+    candidates.push(path.join(localAppData, 'hermes', 'git', 'bin', 'bash.exe'))
+    candidates.push(path.join(localAppData, 'hermes', 'git', 'usr', 'bin', 'bash.exe'))
+  }
+
+  // Standard Git for Windows install locations.
+  candidates.push(path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))
+  candidates.push(path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Git', 'bin', 'bash.exe'))
+  if (localAppData) {
+    candidates.push(path.join(localAppData, 'Programs', 'Git', 'bin', 'bash.exe'))
+  }
+
+  for (const candidate of candidates) {
+    if (fileExists(candidate)) return candidate
+  }
+
+  // Last resort — bash on PATH (covers WSL bash, MSYS2, custom installs).
+  // On WSL hosts findOnPath itself filters out Windows-binary paths via
+  // isWindowsBinaryPathInWsl, so we won't hand back a wsl.exe shim either.
+  return findOnPath('bash')
+}
+
+function getVenvPython(venvRoot) {
+  return path.join(venvRoot, IS_WINDOWS ? path.join('Scripts', 'python.exe') : path.join('bin', 'python'))
+}
+
+function recentHermesLog() {
+  return hermesLog.slice(-20).join('\n')
+}
+
+// 解析 Hermes 源码/安装根目录（仅关于页展示用）。
+// 只认真实存在且确为 Hermes 源码树的目录；一个都没有就返回 null，
+// 关于页据此不展示该行，绝不拿不存在的默认路径冒充已安装目录。
+// HERMES_DESKTOP_HERMES_ROOT 可钉住 worktree，但同样须真实存在才算数。
+function resolveUpdateRoot() {
+  const candidates = [
+    process.env.HERMES_DESKTOP_HERMES_ROOT && path.resolve(process.env.HERMES_DESKTOP_HERMES_ROOT),
+    !IS_PACKAGED ? SOURCE_REPO_ROOT : null,
+    ACTIVE_HERMES_ROOT
+  ].filter(Boolean)
+
+  const existing = candidates.filter(c => isHermesSourceRoot(c))
+  return existing.find(c => directoryExists(path.join(c, '.git'))) || existing[0] || null
+}
+
+function readJson(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+// Bootstrap-complete marker helpers. The marker is written ONCE by the
+// first-launch bootstrap runner (Phase 1D) after install.ps1 stages succeed
+// AND the user has finished initial configuration. On every subsequent boot
+// we check `isBootstrapComplete()` and skip the bootstrap flow entirely if
+// the marker is present and current-schema.
+//
+// Marker schema (version 1):
+//   {
+//     schemaVersion: 1,
+//     pinnedCommit: "<40-char SHA>",       // what install.ps1 was driven against
+//     pinnedBranch: "<branch name>" | null,
+//     completedAt:  "<ISO 8601>",
+//     desktopVersion: "<app.getVersion()>"  // for forensics
+//   }
+function readBootstrapMarker() {
+  return readJson(BOOTSTRAP_COMPLETE_MARKER)
+}
+
+function isBootstrapComplete() {
+  const marker = readBootstrapMarker()
+  if (!marker || typeof marker !== 'object') return false
+  if (marker.schemaVersion !== BOOTSTRAP_MARKER_SCHEMA_VERSION) return false
+  if (typeof marker.pinnedCommit !== 'string' || marker.pinnedCommit.length < 7) return false
+  // We DELIBERATELY do NOT verify that the checkout is currently at the
+  // pinned commit -- users update via the in-app update path or `hermes
+  // update`, which moves HEAD legitimately. The marker just attests "we
+  // ran the bootstrap successfully at least once." We DO additionally require
+  // a runnable venv: an interrupted or split-home install can leave the marker
+  // + checkout without a venv, and trusting that spawns a dead backend
+  // ("gateway offline") instead of re-running bootstrap to repair it.
+  return isHermesSourceRoot(ACTIVE_HERMES_ROOT) && fileExists(getVenvPython(VENV_ROOT))
+}
+
+function writeBootstrapMarker(payload) {
+  fs.mkdirSync(path.dirname(BOOTSTRAP_COMPLETE_MARKER), { recursive: true })
+  const merged = {
+    schemaVersion: BOOTSTRAP_MARKER_SCHEMA_VERSION,
+    pinnedCommit: payload.pinnedCommit || null,
+    pinnedBranch: payload.pinnedBranch || null,
+    completedAt: new Date().toISOString(),
+    desktopVersion: app.getVersion()
+  }
+  fs.writeFileSync(BOOTSTRAP_COMPLETE_MARKER, JSON.stringify(merged, null, 2) + '\n', 'utf8')
+  return merged
+}
+
+function resolveWebDist() {
+  const override = process.env.HERMES_DESKTOP_WEB_DIST
+  if (override && directoryExists(path.resolve(override))) return path.resolve(override)
+
+  const unpackedDist = path.join(unpackedPathFor(APP_ROOT), 'dist')
+  if (directoryExists(unpackedDist)) return unpackedDist
+
+  return path.join(APP_ROOT, 'dist')
+}
+
+function resolveRendererIndex() {
+  const candidates = [path.join(APP_ROOT, 'dist', 'index.html'), path.join(resolveWebDist(), 'index.html')]
+  return candidates.find(fileExists) || candidates[0]
+}
+
+function resolveHermesCwd() {
+  const candidates = [
+    process.env.HERMES_DESKTOP_CWD,
+    process.env.INIT_CWD,
+    process.cwd(),
+    !IS_PACKAGED ? SOURCE_REPO_ROOT : null,
+    app.getPath('home')
+  ]
+
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    const resolved = path.resolve(String(candidate))
+    if (directoryExists(resolved)) return resolved
+  }
+
+  return app.getPath('home')
+}
+
+function createPythonBackend(root, label, dashboardArgs, options = {}) {
+  const python = findPythonForRoot(root)
+  if (!python) return null
+
+  return {
+    kind: 'python',
+    label,
+    command: python,
+    args: ['-m', 'hermes_cli.main', ...dashboardArgs],
+    env: {
+      PYTHONPATH: [root, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)
+    },
+    root,
+    bootstrap: Boolean(options.bootstrap),
+    shell: false
+  }
+}
+
+// createActiveBackend — build a backend pointing at ACTIVE_HERMES_ROOT, the
+// canonical install location shared with the CLI installer. The venv at
+// VENV_ROOT may not exist yet on first run; bootstrap=true tells
+// ensureRuntime() to create / refresh it before launch.
+function createActiveBackend(dashboardArgs) {
+  const venvPython = getVenvPython(VENV_ROOT)
+
+  return {
+    kind: 'python',
+    label: `Hermes at ${ACTIVE_HERMES_ROOT}`,
+    command: fileExists(venvPython) ? venvPython : findSystemPython(),
+    args: ['-m', 'hermes_cli.main', ...dashboardArgs],
+    env: {
+      PYTHONPATH: [ACTIVE_HERMES_ROOT, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)
+    },
+    root: ACTIVE_HERMES_ROOT,
+    bootstrap: true,
+    shell: false
+  }
+}
+
+function resolveHermesBackend(dashboardArgs) {
+  // 1. Explicit override -- HERMES_DESKTOP_HERMES_ROOT points at a developer
+  //    checkout. Honour it as-is (no bootstrap; the user is driving).
+  const overrideRoot = process.env.HERMES_DESKTOP_HERMES_ROOT && path.resolve(process.env.HERMES_DESKTOP_HERMES_ROOT)
+  if (overrideRoot && isHermesSourceRoot(overrideRoot)) {
+    const backend = createPythonBackend(overrideRoot, `Hermes source at ${overrideRoot}`, dashboardArgs)
+    if (backend) return backend
+  }
+
+  // 2. Development source -- when running `npm run dev` from a checkout, the
+  //    cloned repo at SOURCE_REPO_ROOT takes precedence over ACTIVE and any
+  //    installed `hermes` on PATH so local Python edits are actually exercised.
+  //    (In dev with no checkout, SOURCE_REPO_ROOT won't pass isHermesSourceRoot.)
+  if (!IS_PACKAGED && isHermesSourceRoot(SOURCE_REPO_ROOT)) {
+    const backend = createPythonBackend(SOURCE_REPO_ROOT, `Hermes source at ${SOURCE_REPO_ROOT}`, dashboardArgs)
+    if (backend) return backend
+  }
+
+  // 3. Bootstrap-complete ACTIVE_HERMES_ROOT -- the canonical install at
+  //    %LOCALAPPDATA%\hermes\hermes-agent (Windows) or ~/.hermes/hermes-agent.
+  //    The bootstrap marker means install.ps1 stages finished and the user
+  //    completed initial configuration; we trust the install and go straight
+  //    to spawning hermes. Updates flow through the in-app update path
+  //    `hermes update` from the CLI.
+  if (isBootstrapComplete()) {
+    return createActiveBackend(dashboardArgs)
+  }
+
+  // 4. Existing `hermes` on PATH -- installed via install.ps1 / install.sh from
+  //    a previous tool-only setup, or pip-installed system-wide. Use it but
+  //    do NOT write a bootstrap marker; the user did this themselves and we
+  //    don't want to take ownership of an install we didn't perform.
+  //    HERMES_DESKTOP_IGNORE_EXISTING=1 forces the bootstrap path for testing.
+  if (process.env.HERMES_DESKTOP_IGNORE_EXISTING !== '1') {
+    let hermesCommand = null
+    const hermesOverride = process.env.HERMES_DESKTOP_HERMES
+
+    if (hermesOverride) {
+      const resolvedOverride = findOnPath(hermesOverride)
+      if (resolvedOverride) {
+        hermesCommand = resolvedOverride
+      } else if (!isWindowsBinaryPathInWsl(hermesOverride, { isWsl: IS_WSL })) {
+        hermesCommand = hermesOverride
+      } else {
+        rememberLog(`Ignoring Windows Hermes override under WSL: ${hermesOverride}`)
+      }
+    } else {
+      hermesCommand = findOnPath('hermes')
+    }
+
+    if (hermesCommand) {
+      if (looksLikeDesktopAppBinary(hermesCommand)) {
+        rememberLog(`Ignoring desktop app executable on PATH while resolving Hermes CLI: ${hermesCommand}`)
+        hermesCommand = null
+      }
+    }
+
+    if (hermesCommand) {
+      // Smoke-test the candidate before trusting it. A `hermes` shim
+      // left behind by a half-uninstalled pip install (or a venv
+      // entry-point pointing at a deleted interpreter) still resolves
+      // via findOnPath but explodes on spawn -- the user then sees a
+      // dead backend instead of the first-launch installer. The cheap
+      // `--version` probe (see backend-probes.cjs) catches that case
+      // and lets the resolver fall through to step 6 / bootstrap.
+      const shellForProbe = isCommandScript(hermesCommand)
+      if (verifyHermesCli(hermesCommand, { shell: shellForProbe })) {
+        return {
+          label: `existing Hermes CLI at ${hermesCommand}`,
+          command: hermesCommand,
+          args: dashboardArgs,
+          bootstrap: false,
+          env: {},
+          kind: 'command',
+          shell: shellForProbe
+        }
+      }
+      rememberLog(
+        `Ignoring existing Hermes CLI at ${hermesCommand}: --version probe failed; falling through to bootstrap.`
+      )
+    }
+  }
+
+  // 5. Last-ditch: pip-installed hermes_cli module via system Python.
+  //    Same rationale as #4 -- the user installed this; we use it but don't
+  //    take ownership.
+  const python = findSystemPython()
+  if (python) {
+    // Same smoke-test rationale as step 4: a system Python in the
+    // SUPPORTED_VERSIONS range can be registered (PEP 514) without
+    // having hermes_cli installed -- common on dev boxes that have
+    // a python.org install from prior unrelated work. Returning that
+    // backend hands the spawn step a guaranteed ModuleNotFoundError.
+    // Verify the import works before trusting the candidate; on
+    // failure, fall through to step 6 so the bootstrap runner pulls
+    // a uv-managed 3.11 into %LOCALAPPDATA%\hermes\hermes-agent\venv.
+    if (canImportHermesCli(python)) {
+      return {
+        kind: 'python',
+        label: `installed hermes_cli module via ${python}`,
+        command: python,
+        args: ['-m', 'hermes_cli.main', ...dashboardArgs],
+        bootstrap: false,
+        env: {},
+        shell: false
+      }
+    }
+    rememberLog(`Ignoring system Python ${python}: hermes_cli is not importable; falling through to bootstrap.`)
+  }
+
+  // 6. Nothing usable yet -- signal the bootstrap runner that we need to
+  //    clone+install. Phase 1D's bootstrap-runner consumes this sentinel
+  //    and drives install.ps1 stages with a progress UI. Until 1D lands,
+  //    callers see the sentinel and surface it as a user-facing error
+  //    explaining what's missing.
+  //
+  //    We deliberately do NOT throw here -- throwing inside
+  //    resolveHermesBackend was the old "no payload" path and forced the
+  //    user into a dead end. With the bootstrap protocol, "no install yet"
+  //    is a recoverable state the GUI can drive through.
+  return {
+    kind: 'bootstrap-needed',
+    label: 'Hermes Agent not installed yet; bootstrap required',
+    command: null,
+    args: dashboardArgs,
+    bootstrap: true,
+    env: {},
+    shell: false,
+    // Hints for the bootstrap runner / UI layer:
+    activeRoot: ACTIVE_HERMES_ROOT,
+    installStamp: INSTALL_STAMP, // may be null in dev
+    isPackaged: IS_PACKAGED,
+    platform: process.platform
+  }
+}
+
+async function ensureRuntime(backend) {
+  if (!backend.bootstrap) {
+    await advanceBootProgress('runtime.external', `Using ${backend.label}`, 32)
+    return backend
+  }
+
+  // backend.kind === 'bootstrap-needed' means resolveHermesBackend couldn't
+  // find anything to spawn. Hand off to the bootstrap runner which drives the
+  // platform installer, writes the bootstrap-complete marker on success, then
+  // we re-resolve to get the now-installed backend.
+  //
+  // Phase 1D status: bootstrap runs but events go to desktop.log only
+  // (renderer window isn't created until later in startBackend). Phase 1E
+  // will rewire startup to spawn the window first and route bootstrap events
+  // to a renderer-side install overlay.
+  if (backend.kind === 'bootstrap-needed') {
+    rememberLog('[bootstrap] no Hermes install found; starting first-launch bootstrap')
+
+    // Eagerly flip the bootstrap UI state to 'active' so the renderer
+    // shows the install overlay BEFORE the runner finishes fetching the
+    // manifest (which on slow networks can take tens of seconds and would
+    // otherwise leave the user staring at the generic 'Preparing' splash).
+    // We emit a synthetic manifest with an empty stages list -- the real
+    // manifest event will overwrite it once install.ps1 -Manifest returns.
+    try {
+      broadcastBootstrapEvent({
+        type: 'manifest',
+        stages: [],
+        protocolVersion: null
+      })
+    } catch {}
+
+    const bootstrapResult = await runBootstrap({
+      installStamp: backend.installStamp,
+      activeRoot: backend.activeRoot,
+      sourceRepoRoot: SOURCE_REPO_ROOT,
+      hermesHome: HERMES_HOME,
+      logRoot: path.join(HERMES_HOME, 'logs'),
+      onEvent: ev => {
+        // Tee every bootstrap event to (a) the desktop log for forensics
+        // and (b) the renderer for live progress UI. Either may be absent;
+        // tolerate both gracefully so a renderer crash doesn't stall the
+        // bootstrap and a log-write failure doesn't suppress the UI signal.
+        try {
+          rememberLog(`[bootstrap] ${JSON.stringify(ev)}`)
+        } catch {}
+        try {
+          broadcastBootstrapEvent(ev)
+        } catch {}
+      },
+      writeMarker: writeBootstrapMarker
+    })
+
+    if (!bootstrapResult.ok) {
+      const bootstrapError = new Error(
+        `Hermes bootstrap failed${bootstrapResult.failedStage ? ` at stage '${bootstrapResult.failedStage}'` : ''}: ` +
+          `${bootstrapResult.error || 'unknown error'}. ` +
+          `Check ${path.join(HERMES_HOME, 'logs', 'desktop.log')} for the full transcript.`
+      )
+      bootstrapError.isBootstrapFailure = true
+      bootstrapError.failedStage = bootstrapResult.failedStage || null
+      // Latch the failure so subsequent startHermes() calls return this
+      // same error without re-running install.ps1.  Cleared by the
+      // hermes:bootstrap:reset IPC (renderer's "Reload and retry").
+      bootstrapFailure = bootstrapError
+      throw bootstrapError
+    }
+
+    rememberLog('[bootstrap] bootstrap complete; marker written. Re-resolving backend.')
+    // Re-resolve now that the install exists. The new resolution lands in
+    // step 3 (bootstrap-complete marker) and we recurse to wire venvPython.
+    return ensureRuntime(resolveHermesBackend(backend.args))
+  }
+
+  // bootstrap=true with a real backend (createActiveBackend path) means we
+  // have a checkout and need to ensure the venv-derived Python command is
+  // wired into the backend before launch. Same code path the old factory
+  // sync flow exited through, minus all the factory/pip/marker machinery
+  // (install.ps1 owns those concerns now and the bootstrap-complete marker
+  // attests they ran successfully).
+  if (!isHermesSourceRoot(ACTIVE_HERMES_ROOT)) {
+    throw new Error(
+      `Hermes install at ${ACTIVE_HERMES_ROOT} is missing or incomplete. ` +
+        'Reinstall via the desktop installer or scripts/install.ps1.'
+    )
+  }
+
+  // On Windows, preflight Git Bash. Hermes' terminal tool calls bash.exe
+  // directly (tools/environments/local.py); without it the agent can't run
+  // terminal commands. install.ps1's Stage-Git puts PortableGit at
+  // %LOCALAPPDATA%\hermes\git\, which findGitBash() picks up, so for any
+  // user who completed the bootstrap this is a no-op. For users who got
+  // here via an external `hermes` on PATH, this check still helps.
+  if (IS_WINDOWS && !findGitBash()) {
+    throw new Error(
+      'Git for Windows is required for Hermes on Windows (provides Git Bash, ' +
+        "which the agent's terminal tool uses). Install it from " +
+        'https://git-scm.com/download/win or run `winget install -e --id Git.Git`, ' +
+        'then relaunch Hermes.'
+    )
+  }
+
+  const venvPython = getVenvPython(VENV_ROOT)
+  if (!fileExists(venvPython)) {
+    // No venv at the expected location AND no bootstrap-needed sentinel
+    // means we have a half-installed checkout: .git exists, source files
+    // exist, but venv is missing or broken. This shouldn't happen in
+    // normal flow because isBootstrapComplete() requires
+    // isHermesSourceRoot() and the bootstrap writes the marker only after
+    // install.ps1 succeeds. If we hit this, the user (or a deleted venv)
+    // broke the invariant; tell them to re-run the install.
+    throw new Error(
+      `Hermes venv missing at ${VENV_ROOT}. Re-run the desktop installer or ` + '`scripts/install.ps1` to rebuild it.'
+    )
+  }
+
+  backend.command = venvPython
+  backend.label = `Hermes at ${ACTIVE_HERMES_ROOT} (venv: ${VENV_ROOT})`
+  updateBootProgress({
+    phase: 'runtime.ready',
+    message: 'Hermes runtime is ready',
+    progress: 82,
+    running: true,
+    error: null
+  })
+  return backend
+}
+
+function isPortAvailable(port) {
+  return new Promise(resolve => {
+    const server = net.createServer()
+    server.once('error', () => resolve(false))
+    server.once('listening', () => {
+      server.close(() => resolve(true))
+    })
+    server.listen(port, '127.0.0.1')
+  })
+}
+
+async function pickPort() {
+  for (let port = PORT_FLOOR; port <= PORT_CEILING; port += 1) {
+    if (await isPortAvailable(port)) return port
+  }
+  throw new Error(`No free localhost port in ${PORT_FLOOR}-${PORT_CEILING}`)
+}
+
+// fetchJson 的错误会直达界面，统一中文；底层错误码保留在括号里便于排查。
+const FETCH_JSON_NET_ERRORS = {
+  ECONNREFUSED: '连接被拒绝（后端可能未启动）',
+  ECONNRESET: '连接被对方重置',
+  ECONNABORTED: '连接已中止',
+  ETIMEDOUT: '连接超时',
+  ENOTFOUND: '找不到主机（地址或 DNS 有误）',
+  EAI_AGAIN: '域名解析暂时失败',
+  EPIPE: '连接已断开',
+  EHOSTUNREACH: '主机不可达',
+  ENETUNREACH: '网络不可达',
+  CERT_HAS_EXPIRED: '后端证书已过期',
+  DEPTH_ZERO_SELF_SIGNED_CERT: '后端使用自签名证书，未被信任',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: '无法验证后端证书'
+}
+
+function fetchJson(url, token, options = {}) {
+  return new Promise((resolve, reject) => {
+    const body = options.body === undefined ? undefined : Buffer.from(JSON.stringify(options.body))
+    let parsed
+    try {
+      parsed = new URL(url)
+    } catch {
+      reject(new Error(`后端地址无效：${url}`))
+      return
+    }
+    const client = parsed.protocol === 'https:' ? https : http
+    const timeoutMs = resolveTimeoutMs(options.timeoutMs, DEFAULT_FETCH_TIMEOUT_MS)
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      reject(new Error(`不支持的后端地址协议：${parsed.protocol}`))
+      return
+    }
+
+    const req = client.request(
+      parsed,
+      {
+        method: options.method || 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Hermes-Session-Token': token,
+          ...(body ? { 'Content-Length': String(body.length) } : {})
+        }
+      },
+      res => {
+        const chunks = []
+        res.on('data', chunk => chunks.push(chunk))
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8')
+          if ((res.statusCode || 500) >= 400) {
+            reject(
+              new Error(`后端请求失败（状态 ${res.statusCode}）${text ? `：${text.slice(0, 500)}` : ''}`)
+            )
+            return
+          }
+          if (!text) {
+            resolve(null)
+            return
+          }
+          // A 2xx response whose body is HTML means the request fell through
+          // to the SPA index.html (e.g. an unregistered /api path). JSON.parse
+          // would throw an opaque `Unexpected token '<'` here, so surface a
+          // clear diagnostic with the offending URL instead.
+          const looksHtml = /^\s*<(?:!doctype|html)/i.test(text)
+          const contentType = String(res.headers['content-type'] || '')
+          if (looksHtml || contentType.includes('text/html')) {
+            reject(
+              new Error(`请求 ${url} 期望 JSON 却收到 HTML（状态 ${res.statusCode}），该接口可能不存在。`)
+            )
+            return
+          }
+          try {
+            resolve(JSON.parse(text))
+          } catch {
+            reject(new Error(`后端返回的不是有效 JSON（${url}，状态 ${res.statusCode}）：${text.slice(0, 200)}`))
+          }
+        })
+      }
+    )
+
+    req.on('error', error => {
+      // 超时走下面 destroy 的中文错误，别被这里二次包装。
+      if (error && error.__hermesFetchTimeout) {
+        reject(error)
+        return
+      }
+      const code = error && error.code ? String(error.code) : ''
+      const known = code ? FETCH_JSON_NET_ERRORS[code] : null
+      reject(
+        new Error(
+          known
+            ? `连接后端失败：${known}（${code}）`
+            : `连接后端失败${code ? `（${code}）` : ''}：${error?.message || '未知错误'}`
+        )
+      )
+    })
+    req.setTimeout(timeoutMs, () => {
+      const error = new Error(`连接后端超时（${timeoutMs} 毫秒内无响应）`)
+      error.__hermesFetchTimeout = true
+      req.destroy(error)
+    })
+    if (body) req.write(body)
+    req.end()
+  })
+}
+
+function mimeTypeForPath(filePath) {
+  const ext = path.extname(filePath || '').toLowerCase()
+
+  return MEDIA_MIME_TYPES[ext] || 'application/octet-stream'
+}
+
+function extensionForMimeType(mimeType) {
+  const type = String(mimeType || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase()
+  if (type === 'image/png') return '.png'
+  if (type === 'image/jpeg') return '.jpg'
+  if (type === 'image/gif') return '.gif'
+  if (type === 'image/webp') return '.webp'
+  if (type === 'image/bmp') return '.bmp'
+  if (type === 'image/svg+xml') return '.svg'
+  return ''
+}
+
+function filenameFromUrl(rawUrl, fallback = 'image') {
+  try {
+    const parsed = new URL(rawUrl)
+    const base = path.basename(decodeURIComponent(parsed.pathname || ''))
+    return base && base.includes('.') ? base : fallback
+  } catch {
+    return fallback
+  }
+}
+
+// Link title resolution — curl (tier 1) → hidden BrowserWindow (tier 2).
+const titleCache = new Map()
+const titleInflight = new Map()
+const TITLE_CACHE_LIMIT = 500
+const TITLE_BYTE_BUDGET = 96 * 1024
+const TITLE_TIMEOUT_MS = 5000
+const TITLE_MAX_REDIRECTS = 3
+// Browser-shaped UA — many bot-walled sites (GetYourGuide, Cloudflare-protected
+// pages) refuse anything that doesn't look like a real Chrome.
+const TITLE_USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
+const TITLE_ERROR_RE =
+  /\b(access denied|attention required|captcha|error|forbidden|just a moment|request blocked|too many requests)\b/i
+const HTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" }
+
+// Tier-2 renderer fallback config. Only invoked when curl came back empty or
+// matched TITLE_ERROR_RE — keeps cold/CDN-cached pages on the cheap path.
+const RENDER_TITLE_MAX_CONCURRENT = 2
+const RENDER_TITLE_TIMEOUT_MS = 8000
+const RENDER_TITLE_GRACE_MS = 700
+// Resource types we cancel before the network even fires — keeps the hidden
+// renderer fast and cuts third-party tracking noise.
+const RENDER_TITLE_BLOCKED_RESOURCES = new Set([
+  'cspReport',
+  'font',
+  'imageset',
+  'media',
+  'object',
+  'ping',
+  'stylesheet'
+])
+
+let linkTitleSession = null
+let renderTitleInFlight = 0
+const renderTitleQueue = []
+
+function canonicalTitleCacheKey(rawUrl) {
+  const value = String(rawUrl || '').trim()
+  if (!value) return ''
+
+  try {
+    const url = new URL(value)
+    const host = url.hostname.replace(/^www\./i, '').toLowerCase()
+    const pathname = url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '') || '/'
+
+    return `${host}${pathname}${url.search || ''}`
+  } catch {
+    return value
+  }
+}
+
+function cacheTitle(key, title) {
+  if (titleCache.size >= TITLE_CACHE_LIMIT) titleCache.delete(titleCache.keys().next().value)
+  titleCache.set(key, title)
+}
+
+function decodeHtmlEntities(value) {
+  return value
+    .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/gi, (_, k) => HTML_ENTITIES[k.toLowerCase()] ?? '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16) || 32))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10) || 32))
+}
+
+function parseHtmlTitle(html) {
+  const raw = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+  return raw ? decodeHtmlEntities(raw).replace(/\s+/g, ' ').trim() : ''
+}
+
+function fetchHtmlTitleWithCurl(rawUrl) {
+  return new Promise(resolve => {
+    const url = String(rawUrl || '').trim()
+    if (!url) return resolve('')
+
+    const args = [
+      '--silent',
+      '--show-error',
+      '--location',
+      '--max-redirs',
+      String(TITLE_MAX_REDIRECTS),
+      '--max-time',
+      String(Math.max(2, Math.ceil(TITLE_TIMEOUT_MS / 1000))),
+      '--connect-timeout',
+      '4',
+      '--user-agent',
+      TITLE_USER_AGENT,
+      '--header',
+      'Accept: text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+      '--header',
+      'Accept-Language: en-US,en;q=0.7',
+      '--header',
+      'Accept-Encoding: identity',
+      '--raw',
+      url
+    ]
+    const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'ignore'] })
+    const chunks = []
+    let bytes = 0
+
+    child.stdout.on('data', chunk => {
+      if (bytes >= TITLE_BYTE_BUDGET) return
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      const remaining = TITLE_BYTE_BUDGET - bytes
+      const next = buffer.length > remaining ? buffer.subarray(0, remaining) : buffer
+      chunks.push(next)
+      bytes += next.length
+    })
+
+    child.on('error', () => resolve(''))
+    child.on('close', () => {
+      if (!chunks.length) return resolve('')
+      resolve(parseHtmlTitle(Buffer.concat(chunks).toString('utf8')))
+    })
+  })
+}
+
+function getLinkTitleSession() {
+  if (linkTitleSession || !app.isReady()) return linkTitleSession
+  linkTitleSession = session.fromPartition('hermes:link-titles', { cache: false })
+  linkTitleSession.webRequest.onBeforeRequest((details, callback) => {
+    callback({ cancel: RENDER_TITLE_BLOCKED_RESOURCES.has(details.resourceType) })
+  })
+  return linkTitleSession
+}
+
+function dequeueRenderTitle() {
+  while (renderTitleInFlight < RENDER_TITLE_MAX_CONCURRENT && renderTitleQueue.length) {
+    const item = renderTitleQueue.shift()
+    renderTitleInFlight += 1
+    runRenderTitleJob(item.url).then(title => {
+      renderTitleInFlight -= 1
+      item.resolve(title)
+      dequeueRenderTitle()
+    })
+  }
+}
+
+function runRenderTitleJob(rawUrl) {
+  return new Promise(resolve => {
+    if (!app.isReady()) return resolve('')
+
+    const partitionSession = getLinkTitleSession()
+    if (!partitionSession) return resolve('')
+
+    let settled = false
+    let window = null
+    let hardTimer = null
+    let graceTimer = null
+
+    const finish = title => {
+      if (settled) return
+      settled = true
+      if (hardTimer) clearTimeout(hardTimer)
+      if (graceTimer) clearTimeout(graceTimer)
+      const value = (title || '').replace(/\s+/g, ' ').trim()
+      try {
+        if (window && !window.isDestroyed()) window.destroy()
+      } catch {
+        // BrowserWindow may already be torn down; ignore.
+      }
+      resolve(value)
+    }
+
+    try {
+      window = new BrowserWindow({
+        show: false,
+        width: 1280,
+        height: 800,
+        webPreferences: {
+          backgroundThrottling: false,
+          contextIsolation: true,
+          javascript: true,
+          nodeIntegration: false,
+          sandbox: true,
+          session: partitionSession,
+          webSecurity: true
+        }
+      })
+    } catch {
+      return finish('')
+    }
+
+    const readTitle = () => window?.webContents?.getTitle?.() || ''
+    const scheduleGrace = () => {
+      if (graceTimer) clearTimeout(graceTimer)
+      graceTimer = setTimeout(() => finish(readTitle()), RENDER_TITLE_GRACE_MS)
+    }
+
+    hardTimer = setTimeout(() => finish(readTitle()), RENDER_TITLE_TIMEOUT_MS)
+
+    window.webContents.setUserAgent(TITLE_USER_AGENT)
+    window.webContents.on('page-title-updated', scheduleGrace)
+    window.webContents.on('did-finish-load', scheduleGrace)
+    window.webContents.on('did-fail-load', (_event, _code, _desc, _validatedURL, isMainFrame) => {
+      if (isMainFrame) finish('')
+    })
+
+    window
+      .loadURL(rawUrl, {
+        httpReferrer: 'https://www.google.com/',
+        userAgent: TITLE_USER_AGENT
+      })
+      .catch(() => finish(''))
+  })
+}
+
+function fetchHtmlTitleWithRenderer(rawUrl) {
+  return new Promise(resolve => {
+    renderTitleQueue.push({ resolve, url: rawUrl })
+    dequeueRenderTitle()
+  })
+}
+
+// Strips known error/captcha titles (e.g. "GetYourGuide – Error", "Just a
+// moment...") so they don't get cached as the resolved title.
+const usableTitle = value => (value && !TITLE_ERROR_RE.test(value) ? value : '')
+
+function fetchLinkTitle(rawUrl) {
+  const url = String(rawUrl || '').trim()
+  const key = canonicalTitleCacheKey(url)
+  if (!key) return Promise.resolve('')
+  if (titleCache.has(key)) return Promise.resolve(titleCache.get(key))
+  if (titleInflight.has(key)) return titleInflight.get(key)
+
+  const pending = fetchHtmlTitleWithCurl(url)
+    .catch(() => '')
+    .then(value => usableTitle((value || '').slice(0, 240)))
+    .then(
+      async value => value || usableTitle(((await fetchHtmlTitleWithRenderer(url).catch(() => '')) || '').slice(0, 240))
+    )
+    .then(clean => {
+      cacheTitle(key, clean)
+      titleInflight.delete(key)
+      return clean
+    })
+
+  titleInflight.set(key, pending)
+  return pending
+}
+
+async function resourceBufferFromUrl(rawUrl) {
+  if (!rawUrl) throw new Error('缺少地址')
+  if (rawUrl.startsWith('data:')) {
+    const match = rawUrl.match(/^data:([^;,]+)?(;base64)?,(.*)$/s)
+    if (!match) throw new Error('data URL 不合法')
+    const mimeType = match[1] || 'application/octet-stream'
+    const encoded = match[3] || ''
+    const buffer = match[2] ? Buffer.from(encoded, 'base64') : Buffer.from(decodeURIComponent(encoded), 'utf8')
+    return { buffer, mimeType }
+  }
+  if (rawUrl.startsWith('file:')) {
+    const filePath = fileURLToPath(rawUrl)
+    const buffer = await fs.promises.readFile(filePath)
+    return { buffer, mimeType: mimeTypeForPath(filePath) }
+  }
+
+  const parsed = new URL(rawUrl)
+  const client = parsed.protocol === 'https:' ? https : http
+  return new Promise((resolve, reject) => {
+    const req = client.get(parsed, res => {
+      if ((res.statusCode || 500) >= 400) {
+        reject(new Error(`拉取 ${rawUrl} 失败：HTTP ${res.statusCode}`))
+        res.resume()
+        return
+      }
+      const chunks = []
+      res.on('data', chunk => chunks.push(chunk))
+      res.on('end', () => {
+        resolve({
+          buffer: Buffer.concat(chunks),
+          mimeType: res.headers['content-type'] || 'application/octet-stream'
+        })
+      })
+    })
+    req.on('error', reject)
+  })
+}
+
+async function copyImageFromUrl(rawUrl) {
+  const { buffer } = await resourceBufferFromUrl(rawUrl)
+  const image = nativeImage.createFromBuffer(buffer)
+  if (image.isEmpty()) throw new Error('无法读取图片')
+  clipboard.writeImage(image)
+}
+
+async function saveImageFromUrl(rawUrl) {
+  const { buffer, mimeType } = await resourceBufferFromUrl(rawUrl)
+  const fallbackName = filenameFromUrl(rawUrl, `image${extensionForMimeType(mimeType) || '.png'}`)
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: '保存图片',
+    defaultPath: fallbackName
+  })
+  if (result.canceled || !result.filePath) return false
+  await fs.promises.writeFile(result.filePath, buffer)
+  return true
+}
+
+async function writeComposerImage(buffer, ext = '.png') {
+  const rawExt = String(ext || '.png')
+    .trim()
+    .toLowerCase()
+  const normalizedExt = rawExt.startsWith('.') ? rawExt : `.${rawExt}`
+  const safeExt = /^\.[a-z0-9]{1,5}$/.test(normalizedExt) ? normalizedExt : '.png'
+  const dir = path.join(app.getPath('userData'), 'composer-images')
+  await fs.promises.mkdir(dir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').replace('Z', '')
+  const random = crypto.randomBytes(3).toString('hex')
+  const filePath = path.join(dir, `composer_${stamp}_${random}${safeExt}`)
+  await fs.promises.writeFile(filePath, buffer)
+  return filePath
+}
+
+function previewLabelForUrl(url) {
+  return `${url.host}${url.pathname === '/' ? '' : url.pathname}`
+}
+
+function expandUserPath(filePath) {
+  const value = String(filePath || '').trim()
+
+  if (value === '~') {
+    return app.getPath('home')
+  }
+
+  if (value.startsWith(`~${path.sep}`) || value.startsWith('~/')) {
+    return path.join(app.getPath('home'), value.slice(2))
+  }
+
+  return value
+}
+
+function previewFileTarget(rawTarget, baseDir) {
+  const raw = String(rawTarget || '').trim()
+  const base = baseDir ? path.resolve(expandUserPath(baseDir)) : resolveHermesCwd()
+  const filePath = raw.startsWith('file:') ? fileURLToPath(raw) : path.resolve(base, expandUserPath(raw))
+  let resolved = filePath
+
+  if (directoryExists(resolved)) {
+    resolved = path.join(resolved, 'index.html')
+  }
+
+  const ext = path.extname(resolved).toLowerCase()
+  if (!fileExists(resolved)) {
+    return null
+  }
+
+  const mimeType = mimeTypeForPath(resolved)
+  const metadata = previewFileMetadata(resolved, mimeType)
+  const isHtml = PREVIEW_HTML_EXTENSIONS.has(ext)
+  const isImage = mimeType.startsWith('image/')
+  const previewKind = isHtml ? 'html' : isImage ? 'image' : metadata.binary ? 'binary' : 'text'
+
+  return {
+    binary: metadata.binary,
+    byteSize: metadata.byteSize,
+    kind: 'file',
+    large: metadata.large,
+    label: path.basename(resolved),
+    language: PREVIEW_LANGUAGE_BY_EXT[ext] || 'text',
+    mimeType,
+    path: resolved,
+    previewKind,
+    source: raw,
+    url: pathToFileURL(resolved).toString()
+  }
+}
+
+function previewUrlTarget(rawTarget) {
+  const raw = String(rawTarget || '').trim()
+  const url = new URL(raw)
+
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    return null
+  }
+
+  if (!LOCAL_PREVIEW_HOSTS.has(url.hostname.toLowerCase())) {
+    return null
+  }
+
+  if (url.hostname === '0.0.0.0') {
+    url.hostname = '127.0.0.1'
+  }
+
+  return {
+    kind: 'url',
+    label: previewLabelForUrl(url),
+    source: raw,
+    url: url.toString()
+  }
+}
+
+function normalizePreviewTarget(rawTarget, baseDir) {
+  const raw = String(rawTarget || '').trim()
+
+  if (!raw) {
+    return null
+  }
+
+  try {
+    if (/^https?:\/\//i.test(raw)) {
+      return previewUrlTarget(raw)
+    }
+
+    return previewFileTarget(raw, baseDir)
+  } catch {
+    return null
+  }
+}
+
+function filePathFromPreviewUrl(rawUrl) {
+  const filePath = fileURLToPath(String(rawUrl || ''))
+
+  if (!fileExists(filePath)) {
+    throw new Error('预览文件不可读')
+  }
+
+  return filePath
+}
+
+function sendPreviewFileChanged(payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { webContents } = mainWindow
+  if (!webContents || webContents.isDestroyed()) return
+  webContents.send('hermes:preview-file-changed', payload)
+}
+
+function watchPreviewFile(rawUrl) {
+  const filePath = filePathFromPreviewUrl(rawUrl)
+  const watchDir = path.dirname(filePath)
+  const targetName = path.basename(filePath)
+  const id = crypto.randomBytes(12).toString('base64url')
+  let timer = null
+  const watcher = fs.watch(watchDir, (_eventType, filename) => {
+    const changedName = filename ? path.basename(String(filename)) : ''
+
+    if (changedName && changedName !== targetName) {
+      return
+    }
+
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      if (!fileExists(filePath)) return
+      sendPreviewFileChanged({ id, path: filePath, url: pathToFileURL(filePath).toString() })
+    }, PREVIEW_WATCH_DEBOUNCE_MS)
+  })
+
+  previewWatchers.set(id, {
+    close: () => {
+      if (timer) clearTimeout(timer)
+      watcher.close()
+    }
+  })
+
+  return { id, path: filePath }
+}
+
+function stopPreviewFileWatch(id) {
+  const watcher = previewWatchers.get(id)
+
+  if (!watcher) {
+    return false
+  }
+
+  watcher.close()
+  previewWatchers.delete(id)
+
+  return true
+}
+
+function closePreviewWatchers() {
+  for (const id of previewWatchers.keys()) {
+    stopPreviewFileWatch(id)
+  }
+}
+
+async function waitForHermes(baseUrl, token) {
+  const deadline = Date.now() + 45_000
+  let lastError = null
+
+  while (Date.now() < deadline) {
+    try {
+      await fetchJson(`${baseUrl}/api/status`, token)
+      return
+    } catch (error) {
+      lastError = error
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+  }
+
+  throw new Error(`Hermes backend did not become ready: ${lastError?.message || 'timeout'}`)
+}
+
+function getWindowButtonPosition() {
+  if (!IS_MAC) return null
+  return mainWindow?.getWindowButtonPosition?.() || WINDOW_BUTTON_POSITION
+}
+
+function getNativeOverlayWidth() {
+  // macOS reports traffic-light coords via windowButtonPosition; the
+  // titlebarOverlay there doesn't reserve right-edge space. Windows/Linux
+  // render the native window-controls overlay on the right, so the renderer
+  // needs to inset its right cluster by this much to clear them.
+  return IS_MAC ? 0 : NATIVE_OVERLAY_BUTTON_WIDTH
+}
+
+function getWindowState() {
+  return {
+    isFullscreen: Boolean(mainWindow?.isFullScreen?.()),
+    nativeOverlayWidth: getNativeOverlayWidth(),
+    windowButtonPosition: getWindowButtonPosition()
+  }
+}
+
+function sendBackendExit(payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { webContents } = mainWindow
+  if (!webContents || webContents.isDestroyed()) return
+  webContents.send('hermes:backend-exit', payload)
+}
+
+function sendClosePreviewRequested() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { webContents } = mainWindow
+  if (!webContents || webContents.isDestroyed()) return
+  webContents.send('hermes:close-preview-requested')
+}
+
+function getAppIconPath() {
+  return APP_ICON_PATHS.find(fileExists)
+}
+
+function sendWindowStateChanged(nextIsFullscreen) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { webContents } = mainWindow
+  if (!webContents || webContents.isDestroyed()) return
+  const state = getWindowState()
+
+  if (typeof nextIsFullscreen === 'boolean') {
+    state.isFullscreen = nextIsFullscreen
+  }
+
+  webContents.send('hermes:window-state-changed', state)
+}
+
+function buildApplicationMenu() {
+  const template = []
+  if (IS_MAC) {
+    template.push({
+      label: APP_NAME,
+      submenu: [
+        { role: 'about', label: `关于 ${APP_NAME}` },
+        { type: 'separator' },
+        { role: 'services', label: '服务' },
+        { type: 'separator' },
+        { role: 'hide', label: `隐藏 ${APP_NAME}` },
+        { role: 'hideOthers', label: '隐藏其他' },
+        { role: 'unhide', label: '全部显示' },
+        { type: 'separator' },
+        { role: 'quit', label: `退出 ${APP_NAME}` }
+      ]
+    })
+  }
+
+  template.push({
+    label: '文件',
+    submenu: [
+      IS_MAC
+        ? {
+            accelerator: 'CommandOrControl+W',
+            click: () => {
+              if (previewShortcutActive) {
+                sendClosePreviewRequested()
+              } else {
+                mainWindow?.close()
+              }
+            },
+            label: '关闭'
+          }
+        : { label: '退出', role: 'quit' }
+    ]
+  })
+  template.push({
+    label: '编辑',
+    submenu: [
+      { label: '撤销', role: 'undo' },
+      { label: '重做', role: 'redo' },
+      { type: 'separator' },
+      { label: '剪切', role: 'cut' },
+      { label: '复制', role: 'copy' },
+      { label: '粘贴', role: 'paste' },
+      { label: '删除', role: 'delete' },
+      { label: '全选', role: 'selectAll' }
+    ]
+  })
+  template.push({
+    label: '视图',
+    submenu: [
+      { label: '重新加载', role: 'reload' },
+      { label: '强制重新加载', role: 'forceReload' },
+      { label: '开发者工具', role: 'toggleDevTools' },
+      { type: 'separator' },
+      { label: '重置缩放', role: 'resetZoom' },
+      { label: '放大', role: 'zoomIn' },
+      { label: '缩小', role: 'zoomOut' },
+      { type: 'separator' },
+      { label: '全屏', role: 'togglefullscreen' }
+    ]
+  })
+  template.push({
+    label: '窗口',
+    submenu: IS_MAC
+      ? [{ label: '最小化', role: 'minimize' }, { label: '缩放', role: 'zoom' }, { label: '置于最前', role: 'front' }]
+      : [{ label: '最小化', role: 'minimize' }, { label: '关闭', role: 'close' }]
+  })
+  template.push({
+    label: '帮助',
+    role: 'help',
+    submenu: []
+  })
+
+  return Menu.buildFromTemplate(template)
+}
+
+function toggleDevTools(window) {
+  // DevTools is enabled in packaged builds so users can diagnose renderer
+  // issues without needing a dev build. Trade-off: tiny attack surface
+  // increase versus a much better support story when WS connection or
+  // CSP issues surface in the field.
+  const { webContents } = window
+  if (webContents.isDevToolsOpened()) {
+    webContents.closeDevTools()
+  } else {
+    webContents.openDevTools({ mode: 'detach' })
+  }
+}
+
+function installDevToolsShortcut(window) {
+  // F12 / Cmd+Opt+I works in both dev and packaged builds.
+  window.webContents.on('before-input-event', (event, input) => {
+    const key = input.key.toLowerCase()
+    const isInspectShortcut =
+      input.key === 'F12' ||
+      (IS_MAC && input.meta && input.alt && key === 'i') ||
+      (!IS_MAC && input.control && input.shift && key === 'i')
+    if (!isInspectShortcut) return
+    event.preventDefault()
+    toggleDevTools(window)
+  })
+}
+
+function installPreviewShortcut(window) {
+  window.webContents.on('before-input-event', (event, input) => {
+    const key = String(input.key || '').toLowerCase()
+    const isPreviewCloseShortcut = key === 'w' && (IS_MAC ? input.meta : input.control) && !input.alt && !input.shift
+
+    if (!isPreviewCloseShortcut || !previewShortcutActive) return
+
+    event.preventDefault()
+    sendClosePreviewRequested()
+  })
+}
+
+function installContextMenu(window) {
+  window.webContents.on('context-menu', (_event, params) => {
+    const template = []
+    const hasSelection = Boolean(params.selectionText?.trim())
+    const hasImage = params.mediaType === 'image' && Boolean(params.srcURL)
+    const hasLink = Boolean(params.linkURL)
+    const isEditable = Boolean(params.isEditable)
+
+    if (hasImage) {
+      template.push(
+        {
+          label: '打开图片',
+          click: () => {
+            if (params.srcURL && !params.srcURL.startsWith('data:')) {
+              openExternalUrl(params.srcURL)
+            }
+          },
+          enabled: !params.srcURL.startsWith('data:')
+        },
+        {
+          label: '复制图片',
+          click: () => {
+            void copyImageFromUrl(params.srcURL).catch(error => rememberLog(`Copy image failed: ${error.message}`))
+          }
+        },
+        {
+          label: '复制图片地址',
+          click: () => clipboard.writeText(params.srcURL)
+        },
+        {
+          label: '图片另存为…',
+          click: () => {
+            void saveImageFromUrl(params.srcURL).catch(error => rememberLog(`Save image failed: ${error.message}`))
+          }
+        }
+      )
+    }
+
+    if (hasLink) {
+      if (template.length) template.push({ type: 'separator' })
+      template.push(
+        {
+          label: '打开链接',
+          click: () => openExternalUrl(params.linkURL)
+        },
+        {
+          label: '复制链接',
+          click: () => clipboard.writeText(params.linkURL)
+        }
+      )
+    }
+
+    if (hasSelection || isEditable) {
+      if (template.length) template.push({ type: 'separator' })
+      if (isEditable) {
+        template.push(
+          { label: '剪切', role: 'cut', enabled: params.editFlags.canCut },
+          { label: '复制', role: 'copy', enabled: params.editFlags.canCopy },
+          { label: '粘贴', role: 'paste', enabled: params.editFlags.canPaste },
+          { type: 'separator' },
+          { label: '全选', role: 'selectAll', enabled: params.editFlags.canSelectAll }
+        )
+      } else {
+        template.push({ label: '复制', role: 'copy', enabled: params.editFlags.canCopy })
+      }
+    }
+
+    if (!template.length) {
+      template.push({ label: '全选', role: 'selectAll' })
+    }
+
+    Menu.buildFromTemplate(template).popup({ window })
+  })
+}
+
+// Microphone capture for the voice composer. The renderer drives mic access
+// through getUserMedia, which Chromium gates behind these two session hooks.
+//
+// The naive `details.mediaTypes.includes('audio')` check works on macOS but
+// breaks on Windows: Chromium frequently fires the mic permission request with
+// an empty/undefined `mediaTypes`, so the strict check denies it and
+// getUserMedia throws NotAllowedError ("Microphone permission was denied").
+// We therefore treat an audio-capture request as allowed whenever it's the
+// 'media'/'audioCapture' permission AND mediaTypes either includes 'audio' OR
+// is empty/absent (the Windows case). Video is still denied.
+function isAudioCapturePermission(permission, details) {
+  if (permission === 'audioCapture') {
+    return true
+  }
+  if (permission !== 'media') {
+    return false
+  }
+  const mediaTypes = details?.mediaTypes
+  if (!Array.isArray(mediaTypes) || mediaTypes.length === 0) {
+    // Windows: mediaTypes is often empty for a mic request. Don't deny on
+    // missing metadata. (A video request would carry mediaTypes:['video'].)
+    return true
+  }
+  return mediaTypes.includes('audio') && !mediaTypes.includes('video')
+}
+
+function installMediaPermissions() {
+  // Async request handler: the prompt-style path (most platforms).
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    callback(isAudioCapturePermission(permission, details))
+  })
+
+  // Synchronous check handler: Chromium consults this for getUserMedia on
+  // Windows in addition to (or instead of) the request handler. Without it,
+  // the check defaults to false and the mic is denied before the request
+  // handler ever runs.
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, _origin, details) => {
+    if (permission === 'media' || permission === 'audioCapture') {
+      // details.mediaType is a single string here (not the mediaTypes array).
+      const mediaType = details?.mediaType
+      if (mediaType === 'video') {
+        return false
+      }
+
+      return true
+    }
+
+    return false
+  })
+}
+
+function normalizeRemoteBaseUrl(rawUrl) {
+  const value = String(rawUrl || '').trim()
+
+  if (!value) {
+    throw new Error('请填写远程网关地址。')
+  }
+
+  let parsed
+  try {
+    parsed = new URL(value)
+  } catch (error) {
+    throw new Error(`远程网关地址不合法：${error.message}`)
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`远程网关地址必须是 http:// 或 https://，收到的是 ${parsed.protocol}`)
+  }
+
+  parsed.hash = ''
+  parsed.search = ''
+  parsed.pathname = parsed.pathname.replace(/\/+$/, '')
+
+  return parsed.toString().replace(/\/+$/, '')
+}
+
+function buildGatewayWsUrl(baseUrl, token) {
+  const parsed = new URL(baseUrl)
+  const wsScheme = parsed.protocol === 'https:' ? 'wss' : 'ws'
+  const prefix = parsed.pathname.replace(/\/+$/, '')
+
+  return `${wsScheme}://${parsed.host}${prefix}/api/ws?token=${encodeURIComponent(token)}`
+}
+
+function tokenPreview(value) {
+  const raw = String(value || '')
+
+  if (!raw) {
+    return null
+  }
+
+  return raw.length <= 8 ? '已设置' : `...${raw.slice(-6)}`
+}
+
+function encryptDesktopSecret(value) {
+  return encryptDesktopSecretStrict(value, safeStorage)
+}
+
+function decryptDesktopSecret(secret) {
+  if (!secret || typeof secret !== 'object') {
+    return ''
+  }
+
+  const value = String(secret.value || '')
+
+  if (!value) {
+    return ''
+  }
+
+  if (secret.encoding === 'safeStorage') {
+    try {
+      return safeStorage.decryptString(Buffer.from(value, 'base64'))
+    } catch {
+      return ''
+    }
+  }
+
+  return value
+}
+
+function readDesktopConnectionConfig() {
+  if (connectionConfigCache) {
+    return connectionConfigCache
+  }
+
+  let config = { mode: 'local', remote: {} }
+
+  try {
+    const raw = fs.readFileSync(DESKTOP_CONNECTION_CONFIG_PATH, 'utf8')
+    const parsed = JSON.parse(raw)
+
+    if (parsed && typeof parsed === 'object') {
+      config = {
+        mode: parsed.mode === 'remote' ? 'remote' : 'local',
+        remote: parsed.remote && typeof parsed.remote === 'object' ? parsed.remote : {}
+      }
+    }
+  } catch {
+    // Missing or malformed connection settings should fall back to local.
+  }
+
+  connectionConfigCache = config
+
+  return config
+}
+
+function writeDesktopConnectionConfig(config) {
+  fs.mkdirSync(path.dirname(DESKTOP_CONNECTION_CONFIG_PATH), { recursive: true })
+  fs.writeFileSync(DESKTOP_CONNECTION_CONFIG_PATH, JSON.stringify(config, null, 2))
+  connectionConfigCache = config
+}
+
+function sanitizeDesktopConnectionConfig(config = readDesktopConnectionConfig()) {
+  const remoteToken = decryptDesktopSecret(config.remote?.token)
+
+  return {
+    mode: config.mode === 'remote' ? 'remote' : 'local',
+    remoteUrl: String(config.remote?.url || ''),
+    remoteTokenPreview: tokenPreview(remoteToken),
+    remoteTokenSet: Boolean(remoteToken),
+    envOverride: Boolean(process.env.HERMES_DESKTOP_REMOTE_URL || process.env.HERMES_REFORMED_GATEWAY_URL)
+  }
+}
+
+function coerceDesktopConnectionConfig(input = {}, existing = readDesktopConnectionConfig(), options = {}) {
+  const persistToken = options.persistToken !== false
+  const mode = input.mode === 'remote' ? 'remote' : 'local'
+  const remoteUrl = String(input.remoteUrl ?? existing.remote?.url ?? '').trim()
+  const incomingToken = typeof input.remoteToken === 'string' ? input.remoteToken.trim() : ''
+  const existingToken = existing.remote?.token
+  const nextRemote = {
+    url: remoteUrl,
+    token: input.clearRemoteToken === true && !incomingToken
+      ? null
+      : incomingToken
+        ? persistToken
+          ? encryptDesktopSecret(incomingToken)
+          : { encoding: 'plain', value: incomingToken }
+        : existingToken
+  }
+
+  if (mode === 'remote') {
+    // Reformed 网关令牌可为空（无鉴权部署），只要求地址合法。
+    nextRemote.url = normalizeRemoteBaseUrl(remoteUrl)
+  } else if (remoteUrl) {
+    nextRemote.url = normalizeRemoteBaseUrl(remoteUrl)
+  }
+
+  return { mode, remote: nextRemote }
+}
+
+function resolveRemoteBackend() {
+  const rawEnvUrl = process.env.HERMES_DESKTOP_REMOTE_URL
+  const rawEnvToken = process.env.HERMES_DESKTOP_REMOTE_TOKEN
+
+  if (rawEnvUrl) {
+    if (!rawEnvToken) {
+      throw new Error('已设置 HERMES_DESKTOP_REMOTE_URL 但未设置 HERMES_DESKTOP_REMOTE_TOKEN，两者须同时提供。')
+    }
+
+    const baseUrl = normalizeRemoteBaseUrl(rawEnvUrl)
+
+    return {
+      baseUrl,
+      mode: 'remote',
+      source: 'env',
+      token: rawEnvToken,
+      wsUrl: buildGatewayWsUrl(baseUrl, rawEnvToken)
+    }
+  }
+
+  const config = readDesktopConnectionConfig()
+
+  if (config.mode !== 'remote') {
+    return null
+  }
+
+  const token = decryptDesktopSecret(config.remote?.token)
+
+  if (!token) {
+    throw new Error('已选择远程网关但未保存令牌，请到「设置 → 网关」填写，或切回本地模式。')
+  }
+
+  const baseUrl = normalizeRemoteBaseUrl(config.remote?.url)
+
+  return {
+    baseUrl,
+    mode: 'remote',
+    source: 'settings',
+    token,
+    wsUrl: buildGatewayWsUrl(baseUrl, token)
+  }
+}
+
+// ---------- Reformed 适配层接线 ----------
+// 网关地址/令牌复用现有「设置 → 网关」连接配置（connection.json，令牌经
+// safeStorage 加密）；环境变量 HERMES_REFORMED_GATEWAY_URL/TOKEN 或
+// HERMES_DESKTOP_REMOTE_URL/TOKEN 优先。适配层每次请求现读配置，
+// 保存后重连（渲染层 reload）即生效，无需重启本地服务。
+let reformedAdapter = null
+
+function reformedGatewayConfig() {
+  const envUrl = process.env.HERMES_REFORMED_GATEWAY_URL || process.env.HERMES_DESKTOP_REMOTE_URL
+  if (envUrl) {
+    return {
+      url: envUrl,
+      token: process.env.HERMES_REFORMED_GATEWAY_TOKEN || process.env.HERMES_DESKTOP_REMOTE_TOKEN || '',
+      source: 'env'
+    }
+  }
+  const config = readDesktopConnectionConfig()
+  // mode=local 真生效：不走网关（地址/令牌保留，切回 remote 再用）。
+  if (config.mode !== 'remote') {
+    return { url: '', token: '', source: 'local', mode: 'local' }
+  }
+  return {
+    mode: 'remote',
+    url: String(config.remote?.url || ''),
+    token: decryptDesktopSecret(config.remote?.token),
+    source: 'settings'
+  }
+}
+
+function getReformedAdapter() {
+  if (!reformedAdapter) {
+    reformedAdapter = createReformedAdapter({
+      dataDir: path.join(app.getPath('userData'), 'reformed-adapter'),
+      getGatewayConfig: reformedGatewayConfig,
+      // env 密钥经系统安全存储（Windows DPAPI）加密落盘，不存明文。
+      secretCodec: {
+        encrypt: plain => ({
+          enc: 'safe-storage-v1',
+          value: Buffer.from(JSON.stringify(encryptDesktopSecret(plain)), 'utf8').toString('base64')
+        }),
+        decrypt: record => {
+          if (!record || record.enc !== 'safe-storage-v1') return null
+          try {
+            return decryptDesktopSecret(JSON.parse(Buffer.from(String(record.value || ''), 'base64').toString('utf8'))) || null
+          } catch {
+            return null
+          }
+        }
+      },
+      log: line => rememberLog(line),
+      version: resolveHermesVersion()
+    })
+  }
+  return reformedAdapter
+}
+
+// ---------- 旧 Hermes 数据迁移（首启一次，手动可重导） ----------
+// 把原版 Hermes home（%LOCALAPPDATA%\hermes 等）只读复制到
+// <userData>/hermes-data，sessions/*.json|jsonl 解析进适配层会话列表；
+// state.db 通过 node:sqlite 只读解析（有 WAL/热日志时先复制快照），
+// 解析失败不写迁移标记、下次启动重试。失败绝不阻塞启动；日志只记计数，不记内容/密钥。
+let hermesMigrationPromise = null
+
+async function runHermesMigration({ force = false } = {}) {
+  if (hermesMigrationPromise) return hermesMigrationPromise
+  hermesMigrationPromise = (async () => {
+    const userDataDir = app.getPath('userData')
+    const markerPath = path.join(userDataDir, 'hermes-migration.json')
+    if (!force && fs.existsSync(markerPath)) {
+      try {
+        const previous = JSON.parse(fs.readFileSync(markerPath, 'utf8'))
+        if (previous && previous.version === 2) return { ok: true, alreadyMigrated: true }
+      } catch { /* 旧/损坏 marker：重新迁移一次 */ }
+    }
+    try {
+      const result = await migrateHermesData({ userDataDir, logger: line => rememberLog(line) })
+      let imported = { imported: 0, skipped: 0 }
+      let legacy = { importedSessions: 0, skippedSessions: 0, skillsAdded: 0, skillsUpdated: 0, configImported: false, memoryImported: false }
+      let parsedFiles = 0
+      let dbStat = { sessions: 0, messages: 0, skipped: 0, error: null }
+      let configInfo = { found: false, model: null }
+      let skillStat = { files: 0, skills: 0, skipped: 0 }
+      let memoryStat = { files: 0 }
+      // 有外部源：解析复制到 hermes-data 的 sessions/ 与 state.db。无外部源时也解析
+      // userData 自身——旧版若装在 %APPDATA%\hermes 且与旧 userData 同目录，文件就在原地。
+      const dataRoot = result.sourceDir ? result.destDir : userDataDir
+      const parsed = await readMigratedSessions(dataRoot)
+      parsedFiles = parsed.parsed
+      const db = await readStateDbSessions(path.join(dataRoot, 'state.db'))
+      dbStat = { sessions: db.sessions.length, messages: db.messages, skipped: db.skipped, error: db.error, permanent: Boolean(db.permanent) }
+      if (db.error && !db.error.includes('ENOENT')) rememberLog(`[migrate] state.db：${db.error}`)
+      const legacyConfig = await readMigratedConfig(dataRoot)
+      configInfo = { found: legacyConfig.found, model: legacyConfig.model }
+      const skillsResult = await readMigratedSkills(dataRoot)
+      skillStat = { files: skillsResult.files, skills: skillsResult.skills.length, skipped: skillsResult.skipped }
+      const memoryResult = await readMigratedMemory(dataRoot)
+      memoryStat = { files: memoryResult.files }
+      const combinedSessions = [...parsed.sessions, ...db.sessions]
+      const adapter = getReformedAdapter()
+      legacy = adapter.importLegacyData({
+        sessions: combinedSessions,
+        config: legacyConfig.config,
+        model: legacyConfig.model,
+        skills: skillsResult.skills,
+        soul: memoryResult.soul
+      })
+      imported = { imported: legacy.importedSessions, skipped: legacy.skippedSessions }
+      rememberLog(
+        `[migrate] 完成：sessions=${result.sessions} db=${result.db} memory=${result.memory} ` +
+          `config=${result.config} skills=${result.skills} skipped=${result.skipped} ` +
+          `会话文件解析=${parsedFiles} state.db会话=${dbStat.sessions}/消息=${dbStat.messages} ` +
+          `导入会话=${imported.imported} 跳过会话=${imported.skipped} ` +
+          `技能=${skillStat.skills}（新增 ${legacy.skillsAdded} / 更新 ${legacy.skillsUpdated}） ` +
+          `配置导入=${legacy.configImported ? '是' : '否'} 记忆导入=${legacy.memoryImported ? '是' : '否'}`
+      )
+      const counts = {
+        sessions: result.sessions, db: result.db, memory: result.memory,
+        config: result.config, skills: result.skills, skipped: result.skipped,
+        importedSessions: imported.imported,
+        stateDbSessions: dbStat.sessions,
+        stateDbMessages: dbStat.messages,
+        importedSkills: legacy.skillsAdded,
+        importedMemoryFiles: memoryStat.files,
+        configImported: legacy.configImported
+      }
+      if (db.error && !db.permanent) {
+        // 瞬时错误（锁/繁忙/快照失败等）：不写 v2 marker，下次启动重试，
+        // 否则下次启动会误以为已迁移完成，永远丢失 state.db 里的会话。
+        rememberLog(`[migrate] state.db 解析失败，未写迁移标记（下次启动重试）：${db.error}`)
+        return {
+          ok: false,
+          error: db.error,
+          markerWritten: false,
+          ...counts,
+          sourceFound: Boolean(result.sourceDir),
+          importedSessions: imported.imported,
+          stateDbError: db.error
+        }
+      }
+      if (db.error) {
+        // 永久原因（缺失 node:sqlite / 缺表缺列）：重试不会变好，必须写 marker
+        // 并把 dbError 记入 marker，避免每次启动都卡在未迁移状态。
+        rememberLog(`[migrate] state.db 无法解析（永久原因），写入迁移标记并记录 dbError：${db.error}`)
+      }
+      const marker = {
+        version: 2,
+        at: new Date().toISOString(),
+        sourceFound: Boolean(result.sourceDir),
+        counts,
+        ...(db.error ? { dbError: db.error, dbErrorPermanent: true } : {})
+      }
+      const tmpMarker = `${markerPath}.tmp`
+      fs.writeFileSync(tmpMarker, JSON.stringify(marker, null, 2), { mode: 0o600 })
+      fs.renameSync(tmpMarker, markerPath)
+      return {
+        ok: true,
+        markerWritten: true,
+        ...marker.counts,
+        sourceFound: marker.sourceFound,
+        importedSessions: imported.imported,
+        stateDbError: dbStat.error || undefined
+      }
+    } catch (error) {
+      // 不写 marker：下次启动重试；启动流程不受影响。
+      rememberLog(`[migrate] 迁移失败（不阻塞启动）：${error instanceof Error ? error.message : String(error)}`)
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })().finally(() => {
+    hermesMigrationPromise = null
+  })
+  return hermesMigrationPromise
+}
+
+async function testDesktopConnectionConfig(input = {}) {
+  const config = coerceDesktopConnectionConfig(input, readDesktopConnectionConfig(), { persistToken: false })
+  const candidate =
+    config.mode === 'remote' || config.remote?.url
+      ? { url: config.remote.url, token: decryptDesktopSecret(config.remote.token) }
+      : reformedGatewayConfig()
+  const probe = await getReformedAdapter().probeGateway(candidate)
+  if (!probe.ok) {
+    throw new Error(probe.error || '连不上网关')
+  }
+  return {
+    ok: true,
+    baseUrl: candidate.url,
+    version: probe.models.length ? `${probe.models.length} 个模型` : null
+  }
+}
+
+function resetBootProgressForReconnect() {
+  updateBootProgress(
+    {
+      error: null,
+      message: '正在重启桌面连接',
+      phase: 'backend.resolve',
+      progress: 4,
+      running: true
+    },
+    { allowDecrease: true }
+  )
+}
+
+function resetHermesConnection() {
+  connectionPromise = null
+
+  if (hermesProcess && !hermesProcess.killed) {
+    hermesProcess.kill('SIGTERM')
+  }
+
+  hermesProcess = null
+  resetBootProgressForReconnect()
+}
+
+// v0.2.0：不再启动官方 Python 后端。本地适配层冒充官方 /api + /api/ws
+// 契约，聊天桥到 Reformed 网关 /v1/chat/completions。网关未配置/不可达
+// 也不阻塞启动——界面照常打开，用户在「设置 → 网关」填地址后重连。
+async function startReformedHermes() {
+  if (connectionPromise) return connectionPromise
+  connectionPromise = (async () => {
+    await advanceBootProgress('backend.resolve', '正在启动本地适配层…', 24)
+    const adapter = getReformedAdapter()
+    // 首启迁移旧数据（marker 保证只跑一次）；最多等 20 秒，超时转后台继续。
+    // 后台导入完成的会话在渲染层下次拉取会话列表（刷新/重开）时出现，
+    // 不主动打断当前界面。迁移失败不阻塞启动。
+    await Promise.race([
+      runHermesMigration(),
+      new Promise(resolve => setTimeout(resolve, 20000)).then(() =>
+        rememberLog('[migrate] 迁移超过 20 秒，转后台继续，不阻塞启动')
+      )
+    ])
+    const info = await adapter.start()
+    const gw = reformedGatewayConfig()
+    await advanceBootProgress(
+      'backend.ready',
+      gw.url ? `已连接网关 ${redactUrl(gw.url)}` : '尚未配置网关地址，请到「设置 → 网关」填写',
+      94
+    )
+    updateBootProgress({ phase: 'backend.ready', message: '桌面端已就绪', progress: 94, running: true, error: null })
+    return {
+      baseUrl: info.baseUrl,
+      mode: 'remote',
+      source: gw.source,
+      token: info.token,
+      wsUrl: info.wsUrl,
+      logs: hermesLog.slice(-80),
+      ...getWindowState()
+    }
+  })().catch(error => {
+    connectionPromise = null
+    throw error
+  })
+  return connectionPromise
+}
+
+async function startHermes() {
+  return startReformedHermes()
+  // 以下为官方本地后端启动路径，v0.2.0 不再执行（保留供对照/回滚）。
+  // Latched-failure short-circuit: once bootstrap has failed in this
+  // process, every subsequent startHermes() call re-throws the same error
+  // without re-running install.ps1. This prevents the renderer's
+  // ensureGatewayOpen retries (and any other getConnection callers) from
+  // restarting a 5-10 minute install loop while the user is still reading
+  // the failure overlay.
+  if (bootstrapFailure) {
+    throw bootstrapFailure
+  }
+  if (connectionPromise) return connectionPromise
+
+  connectionPromise = (async () => {
+    await advanceBootProgress('backend.resolve', 'Resolving Hermes backend', 8)
+    const remote = resolveRemoteBackend()
+    if (remote) {
+      await advanceBootProgress('backend.remote', `Connecting to remote Hermes backend at ${remote.baseUrl}`, 24)
+      await waitForHermes(remote.baseUrl, remote.token)
+      updateBootProgress({
+        phase: 'backend.ready',
+        message: 'Remote Hermes backend is ready',
+        progress: 94,
+        running: true,
+        error: null
+      })
+      return {
+        baseUrl: remote.baseUrl,
+        mode: 'remote',
+        source: remote.source,
+        token: remote.token,
+        wsUrl: remote.wsUrl,
+        logs: hermesLog.slice(-80),
+        ...getWindowState()
+      }
+    }
+
+    await advanceBootProgress('backend.port', 'Finding an open local port', 16)
+    const port = await pickPort()
+    const token = crypto.randomBytes(32).toString('base64url')
+    const dashboardArgs = ['dashboard', '--no-open', '--tui', '--host', '127.0.0.1', '--port', String(port)]
+    await advanceBootProgress('backend.runtime', 'Resolving Hermes runtime', 28)
+    const backend = await ensureRuntime(resolveHermesBackend(dashboardArgs))
+    const hermesCwd = resolveHermesCwd()
+    const webDist = resolveWebDist()
+
+    await advanceBootProgress('backend.spawn', `Starting Hermes backend via ${backend.label}`, 84)
+    rememberLog(`Starting Hermes backend via ${backend.label}`)
+
+    hermesProcess = spawn(backend.command, backend.args, {
+      cwd: hermesCwd,
+      env: {
+        ...process.env,
+        // Explicitly pin HERMES_HOME for the child so Python's get_hermes_home()
+        // resolves to the SAME location our resolveHermesHome() picked. Without
+        // this pin, Python falls back to ~/.hermes on every platform — fine on
+        // mac/linux (where our default matches), but on Windows our default is
+        // %LOCALAPPDATA%\hermes, which differs from C:\Users\<u>\.hermes.
+        // Mismatch would split config / sessions / .env / logs across two
+        // directories. install.ps1 sets HERMES_HOME via setx; the desktop
+        // can't reliably do that, so we set it inline for every spawn.
+        HERMES_HOME,
+        ...backend.env,
+        HERMES_DASHBOARD_SESSION_TOKEN: token,
+        HERMES_DASHBOARD_TUI: '1',
+        HERMES_WEB_DIST: webDist
+      },
+      shell: backend.shell,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+
+    hermesProcess.stdout.on('data', rememberLog)
+    hermesProcess.stderr.on('data', rememberLog)
+    let backendReady = false
+    let rejectBackendStart = null
+    const backendStartFailed = new Promise((_resolve, reject) => {
+      rejectBackendStart = reject
+    })
+    hermesProcess.once('error', error => {
+      rememberLog(`Hermes backend failed to start: ${error.message}`)
+      updateBootProgress(
+        {
+          error: error.message,
+          message: `Hermes backend failed to start: ${error.message}`,
+          phase: 'backend.error',
+          running: false
+        },
+        { allowDecrease: true }
+      )
+      hermesProcess = null
+      connectionPromise = null
+      sendBackendExit({ code: null, signal: null, error: error.message })
+      rejectBackendStart?.(error)
+    })
+    hermesProcess.once('exit', (code, signal) => {
+      rememberLog(`Hermes backend exited (${signal || code})`)
+      hermesProcess = null
+      connectionPromise = null
+      sendBackendExit({ code, signal })
+      if (!backendReady) {
+        const message = `Hermes backend exited before it became ready (${signal || code}).`
+        updateBootProgress(
+          {
+            error: message,
+            message,
+            phase: 'backend.error',
+            running: false
+          },
+          { allowDecrease: true }
+        )
+        rejectBackendStart?.(
+          new Error(
+            `Hermes backend exited before it became ready (${signal || code}). Log: ${DESKTOP_LOG_PATH}\n${recentHermesLog()}`
+          )
+        )
+      }
+    })
+
+    const baseUrl = `http://127.0.0.1:${port}`
+    await advanceBootProgress('backend.wait', 'Waiting for Hermes backend to become ready', 90)
+    await Promise.race([waitForHermes(baseUrl, token), backendStartFailed])
+    backendReady = true
+    updateBootProgress({
+      phase: 'backend.ready',
+      message: 'Hermes backend is ready. Finalizing desktop startup',
+      progress: 94,
+      running: true,
+      error: null
+    })
+
+    return {
+      baseUrl,
+      mode: 'local',
+      source: 'local',
+      token,
+      wsUrl: `ws://127.0.0.1:${port}/api/ws?token=${encodeURIComponent(token)}`,
+      logs: hermesLog.slice(-80),
+      ...getWindowState()
+    }
+  })().catch(error => {
+    const message = error instanceof Error ? error.message : String(error)
+    updateBootProgress(
+      {
+        error: message,
+        message: `Desktop boot failed: ${message}`,
+        phase: 'backend.error',
+        running: false
+      },
+      { allowDecrease: true }
+    )
+    connectionPromise = null
+    throw error
+  })
+
+  return connectionPromise
+}
+
+function createWindow() {
+  const icon = getAppIconPath()
+  mainWindow = new BrowserWindow({
+    width: 1220,
+    height: 800,
+    minWidth: 900,
+    minHeight: 620,
+    title: APP_NAME,
+    // Frameless title bar on every platform so the renderer can paint the
+    // "hide sidebar" button (and other left-side titlebar tools) flush with
+    // the top edge — matching the macOS layout where the traffic lights sit
+    // inside the same band. On Windows/Linux, titleBarOverlay tells Electron
+    // to paint native min/max/close in the top-right of the renderer; on
+    // macOS it just reserves a content inset alongside the traffic lights.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: getTitleBarOverlayOptions(),
+    trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
+    vibrancy: IS_MAC ? 'sidebar' : undefined,
+    icon,
+    backgroundColor: '#f7f7f7',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      webviewTag: true,
+      sandbox: true,
+      nodeIntegration: false,
+      devTools: true
+    }
+  })
+
+  if (IS_MAC) {
+    mainWindow.setWindowButtonPosition?.(WINDOW_BUTTON_POSITION)
+    if (icon) {
+      app.dock?.setIcon(icon)
+    }
+  }
+
+  if (!IS_MAC) {
+    nativeTheme.on('updated', () => {
+      mainWindow?.setTitleBarOverlay?.(getTitleBarOverlayOptions())
+    })
+  }
+
+  mainWindow.on('will-enter-full-screen', () => sendWindowStateChanged(true))
+  mainWindow.on('enter-full-screen', () => sendWindowStateChanged(true))
+  mainWindow.on('will-leave-full-screen', () => sendWindowStateChanged(false))
+  mainWindow.on('leave-full-screen', () => sendWindowStateChanged(false))
+
+  installPreviewShortcut(mainWindow)
+  installDevToolsShortcut(mainWindow)
+  installContextMenu(mainWindow)
+  mainWindow.webContents.setWindowOpenHandler(details => {
+    openExternalUrl(details.url)
+
+    return { action: 'deny' }
+  })
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if ((DEV_SERVER && url.startsWith(DEV_SERVER)) || (!DEV_SERVER && url.startsWith('file:'))) {
+      return
+    }
+
+    event.preventDefault()
+    openExternalUrl(url)
+  })
+
+  if (DEV_SERVER) {
+    mainWindow.loadURL(DEV_SERVER)
+  } else {
+    mainWindow.loadURL(pathToFileURL(resolveRendererIndex()).toString())
+  }
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    broadcastBootProgress()
+    sendWindowStateChanged()
+    startHermes().catch(error => rememberLog(error.stack || error.message))
+  })
+}
+
+ipcMain.handle('hermes:connection', async () => startHermes())
+let lastManualMigrationAt = 0
+ipcMain.handle('hermes:migrate-data', async event => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    return { ok: false, error: 'forbidden' }
+  }
+  const now = Date.now()
+  if (now - lastManualMigrationAt < 60000) {
+    return { ok: false, error: '迁移刚跑过，请一分钟后再试。' }
+  }
+  lastManualMigrationAt = now
+  return runHermesMigration({ force: true })
+})
+ipcMain.handle('hermes:bootstrap:reset', async () => {
+  // Renderer's "Reload and retry" path. Clear the latched failure and
+  // reset connection state so the next startHermes() call restarts the
+  // full backend flow (including a fresh runBootstrap pass).
+  rememberLog('[bootstrap] reset requested by renderer; clearing latched failure')
+  bootstrapFailure = null
+  connectionPromise = null
+  bootstrapState = {
+    active: false,
+    manifest: null,
+    stages: {},
+    error: null,
+    log: [],
+    startedAt: null,
+    completedAt: null,
+    unsupportedPlatform: null
+  }
+  return { ok: true }
+})
+ipcMain.handle('hermes:bootstrap:repair', async () => {
+  // Forceful repair: drop the bootstrap-complete marker so the next
+  // startHermes() re-runs the full installer (refreshing a broken/partial
+  // venv), and clear any latched failure + live connection. The renderer
+  // reloads afterwards to re-drive the boot flow from scratch.
+  rememberLog('[bootstrap] repair requested by renderer; clearing marker + latched failure')
+  try {
+    if (fileExists(BOOTSTRAP_COMPLETE_MARKER)) {
+      fs.rmSync(BOOTSTRAP_COMPLETE_MARKER, { force: true })
+    }
+  } catch (error) {
+    rememberLog(`[bootstrap] failed to remove marker during repair: ${error.message}`)
+  }
+  bootstrapFailure = null
+  resetHermesConnection()
+  return { ok: true }
+})
+ipcMain.handle('hermes:boot-progress:get', async () => bootProgressState)
+ipcMain.handle('hermes:bootstrap:get', async () => getBootstrapState())
+ipcMain.handle('hermes:connection-config:get', async () => sanitizeDesktopConnectionConfig())
+ipcMain.handle('hermes:connection-config:test', async (_event, payload) => testDesktopConnectionConfig(payload))
+// 保存即生效：writeDesktopConnectionConfig 同步更新缓存，适配层每次请求
+// 现读 reformedGatewayConfig()，下一次请求就走新网关；apply 只是额外重连
+// 刷新界面连接状态。界面文案须与此一致（「保存（立即生效）」）。
+ipcMain.handle('hermes:connection-config:save', async (_event, payload) => {
+  const config = coerceDesktopConnectionConfig(payload)
+  writeDesktopConnectionConfig(config)
+
+  return sanitizeDesktopConnectionConfig(config)
+})
+ipcMain.handle('hermes:connection-config:apply', async (_event, payload) => {
+  const config = coerceDesktopConnectionConfig(payload)
+  writeDesktopConnectionConfig(config)
+  resetHermesConnection()
+  setTimeout(() => mainWindow?.reload(), 150)
+
+  return sanitizeDesktopConnectionConfig(config)
+})
+
+ipcMain.on('hermes:previewShortcutActive', (_event, active) => {
+  previewShortcutActive = Boolean(active)
+})
+
+ipcMain.handle('hermes:requestMicrophoneAccess', async () => {
+  if (!IS_MAC || typeof systemPreferences.askForMediaAccess !== 'function') {
+    return true
+  }
+
+  return systemPreferences.askForMediaAccess('microphone')
+})
+
+ipcMain.handle('hermes:api', async (_event, request) => {
+  const connection = await startHermes()
+  const timeoutMs = resolveTimeoutMs(request?.timeoutMs, DEFAULT_FETCH_TIMEOUT_MS)
+  return fetchJson(`${connection.baseUrl}${request.path}`, connection.token, {
+    method: request?.method,
+    body: request?.body,
+    timeoutMs
+  })
+})
+
+ipcMain.handle('hermes:notify', (_event, payload) => {
+  if (!Notification.isSupported()) return false
+  new Notification({
+    title: payload?.title || APP_NAME,
+    body: payload?.body || '',
+    silent: Boolean(payload?.silent)
+  }).show()
+  return true
+})
+
+ipcMain.handle('hermes:readFileDataUrl', async (_event, filePath) => {
+  const { resolvedPath } = await resolveReadableFileForIpc(filePath, {
+    maxBytes: DATA_URL_READ_MAX_BYTES,
+    purpose: 'File preview'
+  })
+  const data = await fs.promises.readFile(resolvedPath)
+  return `data:${mimeTypeForPath(resolvedPath)};base64,${data.toString('base64')}`
+})
+
+ipcMain.handle('hermes:readFileText', async (_event, filePath) => {
+  const { resolvedPath, stat } = await resolveReadableFileForIpc(filePath, {
+    maxBytes: TEXT_PREVIEW_SOURCE_MAX_BYTES,
+    purpose: 'Text preview'
+  })
+  const ext = path.extname(resolvedPath).toLowerCase()
+  const handle = await fs.promises.open(resolvedPath, 'r')
+  const bytesToRead = Math.min(stat.size, TEXT_PREVIEW_MAX_BYTES)
+
+  try {
+    const buffer = Buffer.alloc(bytesToRead)
+    const { bytesRead } = await handle.read(buffer, 0, bytesToRead, 0)
+
+    return {
+      binary: looksBinary(buffer.subarray(0, Math.min(bytesRead, 4096))),
+      byteSize: stat.size,
+      language: PREVIEW_LANGUAGE_BY_EXT[ext] || 'text',
+      mimeType: mimeTypeForPath(resolvedPath),
+      path: resolvedPath,
+      text: buffer.subarray(0, bytesRead).toString('utf8'),
+      truncated: stat.size > TEXT_PREVIEW_MAX_BYTES
+    }
+  } finally {
+    await handle.close()
+  }
+})
+
+ipcMain.handle('hermes:selectPaths', async (_event, options = {}) => {
+  const properties = ['openFile']
+  if (options?.directories) properties.push('openDirectory')
+  if (options?.multiple !== false) properties.push('multiSelections')
+
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: options?.title || '添加上下文',
+    defaultPath: options?.defaultPath ? path.resolve(String(options.defaultPath)) : undefined,
+    properties,
+    filters: Array.isArray(options?.filters) ? options.filters : undefined
+  })
+
+  if (result.canceled) return []
+  return result.filePaths
+})
+
+ipcMain.handle('hermes:writeClipboard', (_event, text) => {
+  clipboard.writeText(String(text || ''))
+  return true
+})
+
+ipcMain.handle('hermes:saveImageFromUrl', (_event, url) => saveImageFromUrl(String(url || '')))
+
+ipcMain.handle('hermes:saveImageBuffer', async (_event, payload) => {
+  const data = payload?.data
+  if (!data) throw new Error('保存图片失败：缺少图片数据')
+
+  const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data)
+  return writeComposerImage(buffer, payload?.ext || '.png')
+})
+
+ipcMain.handle('hermes:saveClipboardImage', async () => {
+  const image = clipboard.readImage()
+  if (!image || image.isEmpty()) {
+    return ''
+  }
+
+  return writeComposerImage(image.toPNG(), '.png')
+})
+
+ipcMain.handle('hermes:normalizePreviewTarget', (_event, target, baseDir) =>
+  normalizePreviewTarget(String(target || ''), baseDir ? String(baseDir) : '')
+)
+
+ipcMain.handle('hermes:watchPreviewFile', (_event, url) => watchPreviewFile(String(url || '')))
+
+ipcMain.handle('hermes:stopPreviewFileWatch', (_event, id) => stopPreviewFileWatch(String(id || '')))
+
+ipcMain.on('hermes:titlebar-theme', (_event, payload) => {
+  if (!payload || !isHexColor(payload.background) || !isHexColor(payload.foreground)) {
+    return
+  }
+
+  rendererTitleBarTheme = {
+    background: payload.background,
+    foreground: payload.foreground
+  }
+  mainWindow?.setTitleBarOverlay?.(getTitleBarOverlayOptions())
+})
+
+ipcMain.handle('hermes:openExternal', (_event, url) => {
+  if (!openExternalUrl(url)) {
+    throw new Error('外部链接不合法')
+  }
+})
+
+ipcMain.handle('hermes:fetchLinkTitle', (_event, url) => fetchLinkTitle(url))
+
+ipcMain.handle('hermes:logs:reveal', async () => {
+  try {
+    await fs.promises.mkdir(path.dirname(DESKTOP_LOG_PATH), { recursive: true })
+    if (!fileExists(DESKTOP_LOG_PATH)) {
+      await fs.promises.appendFile(DESKTOP_LOG_PATH, '')
+    }
+    shell.showItemInFolder(DESKTOP_LOG_PATH)
+    return { ok: true, path: DESKTOP_LOG_PATH }
+  } catch (error) {
+    return { ok: false, path: DESKTOP_LOG_PATH, error: error.message }
+  }
+})
+
+ipcMain.handle('hermes:logs:recent', async () => ({ path: DESKTOP_LOG_PATH, lines: hermesLog.slice(-200) }))
+
+// Always-hidden noise (covers non-git projects too — gitignore would catch
+// these anyway when present, but we want the same hygiene without one).
+const FS_READDIR_HIDDEN = new Set([
+  '.git',
+  '.hg',
+  '.svn',
+  '.cache',
+  '.next',
+  '.turbo',
+  '.venv',
+  '__pycache__',
+  'build',
+  'dist',
+  'node_modules',
+  'target',
+  'venv'
+])
+
+function findGitRoot(start) {
+  let dir = start
+
+  for (let i = 0; i < 50; i += 1) {
+    try {
+      if (fs.existsSync(path.join(dir, '.git'))) {
+        return dir
+      }
+    } catch {
+      return null
+    }
+
+    const parent = path.dirname(dir)
+
+    if (parent === dir) {
+      return null
+    }
+
+    dir = parent
+  }
+
+  return null
+}
+
+function terminalShellCommand() {
+  if (IS_WINDOWS) {
+    return { args: [], command: process.env.COMSPEC || 'cmd.exe' }
+  }
+
+  const configuredShell = process.env.SHELL || ''
+  const shellPath =
+    (path.isAbsolute(configuredShell) && fs.existsSync(configuredShell) && configuredShell) ||
+    ['/bin/zsh', '/bin/bash', '/bin/sh'].find(candidate => fs.existsSync(candidate)) ||
+    '/bin/sh'
+  const shellName = path.basename(shellPath)
+  const interactiveArgs = shellName.includes('zsh') || shellName.includes('bash') ? ['-il'] : ['-i']
+
+  return { args: interactiveArgs, command: shellPath, name: shellName }
+}
+
+function safeTerminalCwd(cwd) {
+  const candidate = path.resolve(String(cwd || app.getPath('home')))
+
+  try {
+    const stat = fs.statSync(candidate)
+
+    return stat.isDirectory() ? candidate : path.dirname(candidate)
+  } catch {
+    return app.getPath('home')
+  }
+}
+
+function terminalShellEnv() {
+  // 「设置 → API 密钥」里保存的 env 注入新建终端（真消费方）。
+  let storedEnv = {}
+  try {
+    storedEnv = reformedAdapter?.getEnvForTerminal?.() || {}
+  } catch {
+    storedEnv = {}
+  }
+  const env = { ...process.env, ...storedEnv }
+
+  // Electron is commonly launched through `npm run dev`; do not leak npm's
+  // managed prefix into a user's interactive shell (nvm/proto warn loudly).
+  for (const key of Object.keys(env)) {
+    if (key === 'npm_config_prefix' || key.startsWith('npm_config_') || key.startsWith('npm_package_')) {
+      delete env[key]
+    }
+  }
+
+  // Strip color/theme-detection vars that ride along when Electron is launched
+  // from a non-tty agent shell (Cursor's runner sets NO_COLOR/FORCE_COLOR=0
+  // /TERM=dumb; some terminals set COLORFGBG which would flip Hermes' TUI into
+  // light-mode). Our PTY is a real xterm-compat terminal — force truecolor.
+  delete env.NO_COLOR
+  delete env.FORCE_COLOR
+  delete env.COLORFGBG
+
+  env.COLORTERM = 'truecolor'
+  env.LC_CTYPE = env.LC_CTYPE || 'UTF-8'
+  env.TERM = 'xterm-256color'
+  env.TERM_PROGRAM = 'Hermes'
+  env.TERM_PROGRAM_VERSION = app.getVersion()
+
+  return env
+}
+
+function terminalChannel(id, suffix) {
+  return `hermes:terminal:${id}:${suffix}`
+}
+
+function disposeTerminalSession(id) {
+  const sessionInfo = terminalSessions.get(id)
+
+  if (!sessionInfo) {
+    return false
+  }
+
+  terminalSessions.delete(id)
+
+  try {
+    sessionInfo.pty.kill()
+  } catch {
+    // Process may already be gone.
+  }
+
+  return true
+}
+
+ipcMain.handle('hermes:fs:readDir', async (_event, dirPath) => {
+  const resolved = path.resolve(String(dirPath || ''))
+
+  if (!resolved) {
+    return { entries: [], error: 'invalid-path' }
+  }
+
+  try {
+    const dirents = await fs.promises.readdir(resolved, { withFileTypes: true })
+
+    const entries = dirents
+      .filter(d => {
+        if (FS_READDIR_HIDDEN.has(d.name)) {
+          return false
+        }
+
+        return true
+      })
+      .map(d => ({ name: d.name, path: path.join(resolved, d.name), isDirectory: d.isDirectory() }))
+      .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
+
+    return { entries }
+  } catch (error) {
+    return { entries: [], error: error?.code || 'read-error' }
+  }
+})
+
+ipcMain.handle('hermes:fs:gitRoot', async (_event, startPath) => {
+  const input = String(startPath || '')
+  const resolved = input.startsWith('file:') ? fileURLToPath(input) : path.resolve(input)
+
+  try {
+    const stat = await fs.promises.stat(resolved)
+    const start = stat.isDirectory() ? resolved : path.dirname(resolved)
+
+    return findGitRoot(start)
+  } catch {
+    return findGitRoot(resolved)
+  }
+})
+
+ipcMain.handle('hermes:terminal:start', async (event, payload = {}) => {
+  if (!nodePty) {
+    throw new Error('终端不可用：本地 PTY 组件未就绪，请重新安装 Hermes 后再试。')
+  }
+
+  const id = crypto.randomUUID()
+  const { args, command, name } = terminalShellCommand()
+  const cwd = safeTerminalCwd(payload?.cwd)
+  const cols = Math.max(2, Number.parseInt(String(payload?.cols || 80), 10) || 80)
+  const rows = Math.max(2, Number.parseInt(String(payload?.rows || 24), 10) || 24)
+  const ptyProcess = nodePty.spawn(command, args, {
+    cols,
+    cwd,
+    env: terminalShellEnv(),
+    name: 'xterm-256color',
+    rows
+  })
+
+  terminalSessions.set(id, { pty: ptyProcess, webContentsId: event.sender.id })
+
+  const send = (suffix, payload) => {
+    if (event.sender.isDestroyed()) {
+      return
+    }
+
+    event.sender.send(terminalChannel(id, suffix), payload)
+  }
+
+  ptyProcess.onData(data => send('data', data))
+  ptyProcess.onExit(({ exitCode, signal }) => {
+    terminalSessions.delete(id)
+    send('exit', { code: exitCode, signal: signal || null })
+  })
+  event.sender.once('destroyed', () => disposeTerminalSession(id))
+
+  return { cwd, id, shell: name }
+})
+
+ipcMain.handle('hermes:terminal:write', (_event, id, data) => {
+  const sessionInfo = terminalSessions.get(String(id || ''))
+
+  if (!sessionInfo) {
+    return false
+  }
+
+  sessionInfo.pty.write(String(data || ''))
+
+  return true
+})
+
+ipcMain.handle('hermes:terminal:resize', (_event, id, size = {}) => {
+  const sessionInfo = terminalSessions.get(String(id || ''))
+
+  if (!sessionInfo) {
+    return false
+  }
+
+  const cols = Math.max(2, Number.parseInt(String(size?.cols || 80), 10) || 80)
+  const rows = Math.max(2, Number.parseInt(String(size?.rows || 24), 10) || 24)
+
+  sessionInfo.pty.resize(cols, rows)
+
+  return true
+})
+ipcMain.handle('hermes:terminal:dispose', (_event, id) => disposeTerminalSession(String(id || '')))
+
+ipcMain.handle('hermes:updates:check', async () => ({ supported: false, disabled: true, message: '自动更新已禁用', fetchedAt: Date.now() }))
+
+ipcMain.handle('hermes:updates:apply', async () => ({ ok: false, disabled: true, message: '自动更新已禁用' }))
+
+ipcMain.handle('hermes:updates:branch:get', async () => ({ branch: '', disabled: true, message: '自动更新已禁用' }))
+
+ipcMain.handle('hermes:updates:branch:set', async () => ({ branch: '', disabled: true, message: '自动更新已禁用' }))
+
+// 桌面端版本只认 package.json（当前 0.2.3）：app.getVersion() 读的正是它。
+// 不再去旧 Hermes 安装/源码树里读 hermes_cli/__init__.py 的版本——那是旧版
+// 后端的版本号，拿来冒充桌面版只会让关于页/状态栏与实际包版本对不上。
+function resolveHermesVersion() {
+  return app.getVersion()
+}
+
+ipcMain.handle('hermes:version', async () => ({
+  appVersion: resolveHermesVersion(),
+  electronVersion: process.versions.electron,
+  nodeVersion: process.versions.node,
+  platform: process.platform,
+  hermesRoot: resolveUpdateRoot()
+}))
+
+app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return
+  if (IS_MAC) {
+    Menu.setApplicationMenu(buildApplicationMenu())
+  } else {
+    Menu.setApplicationMenu(null)
+  }
+  installMediaPermissions()
+  ensureWslWindowsFonts()
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('before-quit', () => {
+  if (desktopLogFlushTimer) {
+    clearTimeout(desktopLogFlushTimer)
+    desktopLogFlushTimer = null
+  }
+  flushDesktopLogBufferSync()
+  closePreviewWatchers()
+
+  if (reformedAdapter) {
+    void reformedAdapter.stop()
+  }
+  if (hermesProcess && !hermesProcess.killed) {
+    hermesProcess.kill('SIGTERM')
+  }
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
