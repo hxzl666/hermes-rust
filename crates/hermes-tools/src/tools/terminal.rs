@@ -1,0 +1,2005 @@
+//! Terminal tools: terminal command execution and process management
+
+use async_trait::async_trait;
+use indexmap::IndexMap;
+use regex::Regex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use hermes_core::{
+    tool_schema, CommandOutput, JsonSchema, TerminalBackend, ToolError, ToolHandler, ToolSchema,
+};
+
+use crate::ansi_strip::{strip_ansi, strip_ansi_in_value};
+use crate::approval::{ApprovalDecision, ApprovalManager};
+use crate::gateway_approval::GatewayApprovalBinding;
+
+const DEFAULT_FOREGROUND_MAX_TIMEOUT_SECS: u64 = 600;
+
+fn foreground_max_timeout_secs() -> u64 {
+    std::env::var("TERMINAL_MAX_FOREGROUND_TIMEOUT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(DEFAULT_FOREGROUND_MAX_TIMEOUT_SECS)
+}
+
+fn non_local_terminal_cwd_from_env() -> Option<String> {
+    std::env::var("TERMINAL_ENV")
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty() && value != "local")?;
+    std::env::var("TERMINAL_CWD")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| {
+            !value.is_empty()
+                && value != "."
+                && !value.eq_ignore_ascii_case("auto")
+                && !value.eq_ignore_ascii_case("cwd")
+        })
+}
+
+fn has_unquoted_trailing_background_operator(command: &str) -> bool {
+    let Some(before) = command.trim_end().strip_suffix('&') else {
+        return false;
+    };
+    let slash_count = before.chars().rev().take_while(|&ch| ch == '\\').count();
+    slash_count.is_multiple_of(2)
+}
+
+fn foreground_background_wrapper_error(command: &str) -> Option<String> {
+    let lower = command.trim().to_ascii_lowercase();
+    let padded = format!(" {lower} ");
+    if has_unquoted_trailing_background_operator(command) {
+        return Some(
+            "Foreground command uses '&' shell backgrounding. Use terminal(background=true) so Hermes can track lifecycle and output.".to_string(),
+        );
+    }
+    if lower.starts_with("nohup ") || padded.contains(" nohup ") {
+        return Some(
+            "Foreground command uses nohup. Use terminal(background=true) instead of shell-level background wrappers.".to_string(),
+        );
+    }
+    if lower.starts_with("setsid ") || padded.contains(" setsid ") || padded.contains(" disown ") {
+        return Some(
+            "Foreground command uses setsid/disown. Use terminal(background=true) so Hermes can manage the process.".to_string(),
+        );
+    }
+    None
+}
+
+fn is_help_variant(command: &str) -> bool {
+    command
+        .split_ascii_whitespace()
+        .any(|part| matches!(part, "--help" | "-h" | "help"))
+}
+
+fn long_lived_foreground_error(command: &str) -> Option<String> {
+    if is_help_variant(command) {
+        return None;
+    }
+    let lower = command.trim().to_ascii_lowercase();
+    let padded = format!(" {lower} ");
+    let long_lived = [
+        " pnpm dev ",
+        " npm run dev ",
+        " yarn dev ",
+        " bun dev ",
+        " next dev ",
+        " vite ",
+        " webpack serve ",
+        " cargo watch ",
+        " python -m http.server ",
+        " python3 -m http.server ",
+        " uvicorn ",
+        " gunicorn ",
+    ]
+    .iter()
+    .any(|needle| padded.contains(needle));
+
+    long_lived.then(|| {
+        "This foreground command appears to start a long-lived server/watch process. Run it with background=true, then verify readiness with logs or a health check.".to_string()
+    })
+}
+
+fn terminal_verification_recording_enabled() -> bool {
+    !cfg!(test)
+        || std::env::var("HERMES_RECORD_VERIFICATION_EVIDENCE_IN_TESTS")
+            .ok()
+            .is_some_and(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+}
+
+// ---------------------------------------------------------------------------
+// TerminalHandler
+// ---------------------------------------------------------------------------
+
+/// Tool for executing terminal commands via an injected backend.
+pub struct TerminalHandler {
+    backend: Arc<dyn TerminalBackend>,
+    approval: ApprovalManager,
+    session_workdir: Option<String>,
+    task_cwds: Arc<Mutex<HashMap<String, String>>>,
+    gateway_approval: Option<GatewayApprovalBinding>,
+}
+
+impl TerminalHandler {
+    pub fn new(backend: Arc<dyn TerminalBackend>) -> Self {
+        Self {
+            backend,
+            approval: ApprovalManager::new(),
+            session_workdir: None,
+            task_cwds: Arc::new(Mutex::new(HashMap::new())),
+            gateway_approval: None,
+        }
+    }
+
+    /// For one gateway turn: a command that needs confirmation runs only on
+    /// that user's approval, as [`crate::gateway_approval`] describes.
+    pub fn with_gateway_approval(mut self, binding: GatewayApprovalBinding) -> Self {
+        self.gateway_approval = Some(binding);
+        self
+    }
+
+    /// Bind an explicit centralised execution authority (V1-1B) to command approval.
+    pub fn with_authority(mut self, authority: hermes_core::authority::ExecutionAuthority) -> Self {
+        self.approval = self.approval.with_authority(authority);
+        self
+    }
+
+    /// Attach a fail-closed authority decision sink (V1-1B / C2C-3) to command approval.
+    pub fn with_decision_sink(mut self, sink: hermes_core::authority::SharedDecisionSink) -> Self {
+        self.approval = self.approval.with_decision_sink(sink);
+        self
+    }
+
+    /// Use the caller's working directory when the tool call omits `workdir`.
+    pub fn with_session_workdir(mut self, workdir: String) -> Self {
+        self.session_workdir = Some(workdir);
+        self
+    }
+
+    pub fn set_task_cwd(&self, task_id: impl Into<String>, cwd: impl Into<String>) {
+        let task_id = task_id.into();
+        let cwd = cwd.into();
+        if task_id.trim().is_empty() || cwd.trim().is_empty() {
+            return;
+        }
+        self.task_cwds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(task_id, cwd);
+    }
+
+    pub fn clear_task_cwd(&self, task_id: &str) {
+        self.task_cwds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(task_id);
+    }
+
+    fn task_cwd(&self, task_id: &str) -> Option<String> {
+        if task_id.trim().is_empty() {
+            return None;
+        }
+        self.task_cwds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(task_id)
+            .cloned()
+    }
+}
+
+#[async_trait]
+impl ToolHandler for TerminalHandler {
+    async fn execute(&self, params: Value) -> Result<String, ToolError> {
+        let command = params
+            .get("command")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ToolError::InvalidParams("Missing 'command' parameter".into()))?;
+
+        let timeout = params.get("timeout").and_then(|v| v.as_u64());
+        let background = params
+            .get("background")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !background {
+            if let Some(timeout) = timeout {
+                let max_timeout = foreground_max_timeout_secs();
+                if timeout > max_timeout {
+                    return Err(ToolError::ExecutionFailed(format!(
+                        "Foreground timeout {timeout}s exceeds max {max_timeout}s. Use background=true with process polling for longer commands."
+                    )));
+                }
+            }
+            if let Some(error) = foreground_background_wrapper_error(command) {
+                return Err(ToolError::ExecutionFailed(error));
+            }
+            if let Some(error) = long_lived_foreground_error(command) {
+                return Err(ToolError::ExecutionFailed(error));
+            }
+        }
+
+        let (decision, evaluated_authority) = if let Some(binding) = &self.gateway_approval {
+            let session_yolo = crate::approval::is_session_yolo_enabled(&binding.session_key);
+            let authority = self
+                .approval
+                .resolve_execution_authority(session_yolo, true);
+            let decision = binding
+                .generation
+                .while_current(|| {
+                    self.approval.check_approval_with_authority(
+                        command,
+                        "local",
+                        session_yolo,
+                        std::env::var("SUDO_PASSWORD")
+                            .map(|v| !v.trim().is_empty())
+                            .unwrap_or(false),
+                        &authority,
+                    )
+                })
+                .ok_or_else(|| {
+                    ToolError::ExecutionFailed("The gateway conversation has ended.".into())
+                })?;
+            (decision, authority)
+        } else {
+            let session_yolo = std::env::var("HERMES_SESSION_KEY")
+                .ok()
+                .is_some_and(|k| crate::approval::is_session_yolo_enabled(&k));
+            let authority = self
+                .approval
+                .resolve_execution_authority(session_yolo, false);
+            let decision = self.approval.check_approval_with_authority(
+                command,
+                "local",
+                crate::approval::local_yolo_requested(session_yolo, &authority),
+                std::env::var("SUDO_PASSWORD")
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false),
+                &authority,
+            );
+            (decision, authority)
+        };
+        match decision {
+            ApprovalDecision::Denied => {
+                return Err(ToolError::ExecutionFailed(format!(
+                    "Command denied by security policy: {}",
+                    command
+                )));
+            }
+            ApprovalDecision::RequiresConfirmation => {
+                if let Some(binding) = &self.gateway_approval {
+                    crate::gateway_approval::authorise(binding, command, &params)
+                        .await
+                        .map_err(ToolError::ExecutionFailed)?;
+                    self.approval
+                        .record_confirmed_execution(&evaluated_authority)
+                        .map_err(ToolError::ExecutionFailed)?;
+                } else {
+                    tracing::warn!(
+                        command,
+                        "command requires explicit confirmation; denying because no user approval was supplied"
+                    );
+                    return Err(ToolError::ExecutionFailed(format!(
+                        "Command requires explicit user approval and was not executed: {command}. Do NOT retry, rephrase, or achieve the same outcome via a different command. Silence is not consent."
+                    )));
+                }
+            }
+            ApprovalDecision::Approved => {}
+        }
+
+        let explicit_workdir = params.get("workdir").and_then(|v| v.as_str());
+        let task_workdir = explicit_workdir
+            .is_none()
+            .then(|| {
+                self.session_workdir.clone().or_else(|| {
+                    params
+                        .get("task_id")
+                        .and_then(|v| v.as_str())
+                        .and_then(|task_id| self.task_cwd(task_id))
+                })
+            })
+            .flatten();
+        let env_workdir = explicit_workdir
+            .is_none()
+            .then(non_local_terminal_cwd_from_env)
+            .flatten();
+        let workdir = explicit_workdir
+            .or(task_workdir.as_deref())
+            .or(env_workdir.as_deref());
+
+        let pty = params.get("pty").and_then(|v| v.as_bool()).unwrap_or(false);
+        let stdin_data = params.get("stdin_data").and_then(|v| v.as_str());
+
+        let transformed_command = transform_sudo_command(command);
+
+        match self
+            .backend
+            .execute_command_with_stdin(
+                &transformed_command,
+                timeout,
+                workdir,
+                background,
+                pty,
+                stdin_data,
+            )
+            .await
+        {
+            Ok(output) => {
+                let raw_rendered = format_command_output(&output);
+                if !background && terminal_verification_recording_enabled() {
+                    let session_id = params
+                        .get("session_id")
+                        .and_then(|value| value.as_str())
+                        .map(str::to_string)
+                        .or_else(|| std::env::var("HERMES_SESSION_KEY").ok());
+                    let _ = crate::verification_evidence::record_terminal_result(
+                        command,
+                        workdir.map(Path::new),
+                        session_id.as_deref(),
+                        output.exit_code,
+                        &raw_rendered,
+                    );
+                }
+                Ok(format_command_output_for_command(command, &output))
+            }
+            Err(e) => Err(ToolError::ExecutionFailed(e.to_string())),
+        }
+    }
+
+    fn schema(&self) -> ToolSchema {
+        let mut props = IndexMap::new();
+        props.insert(
+            "command".into(),
+            json!({
+                "type": "string",
+                "description": "The command to execute. The configured terminal already runs it in a shell; do not wrap commands in `bash -lc`, `sh -c`, or `zsh -c` because shell-string wrappers require explicit approval. For multi-step read-only probes, prefer separate terminal calls or direct `cmd1; cmd2` commands."
+            }),
+        );
+        props.insert(
+            "timeout".into(),
+            json!({
+                "type": "integer",
+                "description": format!(
+                    "Timeout in seconds. Foreground commands above {}s are rejected; use background=true for longer jobs.",
+                    foreground_max_timeout_secs()
+                )
+            }),
+        );
+        props.insert(
+            "workdir".into(),
+            json!({
+                "type": "string",
+                "description": "Working directory for the command. Overrides registered task cwd."
+            }),
+        );
+        props.insert(
+            "task_id".into(),
+            json!({
+                "type": "string",
+                "description": "Optional task/session id used to resolve a registered cwd when workdir is omitted"
+            }),
+        );
+        props.insert(
+            "background".into(),
+            json!({
+                "type": "boolean",
+                "description": "Run command in background (default: false)",
+                "default": false
+            }),
+        );
+        props.insert(
+            "pty".into(),
+            json!({
+                "type": "boolean",
+                "description": "Run command in PTY mode for interactive programs (default: false)",
+                "default": false
+            }),
+        );
+        props.insert(
+            "stdin_data".into(),
+            json!({
+                "type": "string",
+                "description": "Optional data piped to command stdin. Use this for large payloads instead of embedding content directly in the command."
+            }),
+        );
+
+        tool_schema(
+            "terminal",
+            "Execute a terminal command. Returns stdout, stderr, and exit code. Use direct commands; shell-string wrappers such as `bash -lc` are approval-gated.",
+            JsonSchema::object(props, vec!["command".into()]),
+        )
+    }
+}
+
+/// Format command output for display with B4.1 presentation normalization.
+/// Preserves ANSI stripping, secret redaction, stdout/stderr provenance, and exit code,
+/// while skipping normalization when `command` already invokes `rtk`.
+fn format_command_output_for_command(command: &str, output: &CommandOutput) -> String {
+    let already_compressed =
+        crate::tools::terminal_normalizer::is_already_compressed_command(command);
+    let mut result = String::new();
+    if !output.stdout.is_empty() {
+        let clean = redact_terminal_output_text(&strip_ansi(&output.stdout));
+        result.push_str(
+            &crate::tools::terminal_normalizer::normalize_terminal_stream(
+                &clean,
+                output.exit_code,
+                already_compressed,
+            ),
+        );
+    }
+    if !output.stderr.is_empty() {
+        if !result.is_empty() {
+            result.push_str("\n--- STDERR ---\n");
+        }
+        let clean = redact_terminal_output_text(&strip_ansi(&output.stderr));
+        result.push_str(
+            &crate::tools::terminal_normalizer::normalize_terminal_stream(
+                &clean,
+                output.exit_code,
+                already_compressed,
+            ),
+        );
+    }
+    if output.exit_code != 0 {
+        result.push_str(&format!("\n[exit code: {}]", output.exit_code));
+    } else if result.is_empty() {
+        result = format!("[exit code: {}]", output.exit_code);
+    }
+    result
+}
+
+/// Format command output for display (raw redacted form, used for verification evidence).
+fn format_command_output(output: &CommandOutput) -> String {
+    let mut result = String::new();
+    if !output.stdout.is_empty() {
+        result.push_str(&redact_terminal_output_text(&strip_ansi(&output.stdout)));
+    }
+    if !output.stderr.is_empty() {
+        if !result.is_empty() {
+            result.push_str("\n--- STDERR ---\n");
+        }
+        result.push_str(&redact_terminal_output_text(&strip_ansi(&output.stderr)));
+    }
+    if output.exit_code != 0 {
+        result.push_str(&format!("\n[exit code: {}]", output.exit_code));
+    }
+    if result.is_empty() {
+        result = format!("[exit code: {}]", output.exit_code);
+    }
+    result
+}
+
+fn secret_assignment_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)\b(?P<key>[A-Z0-9_]*(?:SECRET|TOKEN|API[_-]?KEY|PASSWORD|PASSWD|PWD|ACCESS[_-]?KEY)[A-Z0-9_]*)\s*=\s*(?P<value>[^\s]+)",
+        )
+        .expect("valid terminal secret assignment regex")
+    })
+}
+
+fn redacted_secret_assignment_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)\b[A-Z0-9_]*(?:SECRET|TOKEN|API[_-]?KEY|PASSWORD|PASSWD|PWD|ACCESS[_-]?KEY)[A-Z0-9_]*\s*=\s*<redacted>",
+        )
+        .expect("valid terminal redacted assignment regex")
+    })
+}
+
+fn terminal_output_contains_unredacted_secret(text: &str) -> bool {
+    let scrubbed = redacted_secret_assignment_regex()
+        .replace_all(text, "")
+        .to_string();
+    crate::credential_guard::detect_secrets(&scrubbed).is_some()
+}
+
+fn redact_terminal_output_text(text: &str) -> String {
+    let assigned = secret_assignment_regex()
+        .replace_all(text, "$key=<redacted>")
+        .to_string();
+    if !terminal_output_contains_unredacted_secret(&assigned) {
+        return assigned;
+    }
+
+    assigned
+        .split_inclusive('\n')
+        .map(|line| {
+            let (body, newline) = line
+                .strip_suffix('\n')
+                .map(|body| (body, "\n"))
+                .unwrap_or((line, ""));
+            if terminal_output_contains_unredacted_secret(body) {
+                format!("[redacted secret output]{newline}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect()
+}
+
+fn sudo_word_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\bsudo\b").expect("valid sudo regex"))
+}
+
+fn transform_sudo_command_with_password(command: &str, sudo_password: Option<&str>) -> String {
+    let Some(password) = sudo_password.filter(|v| !v.is_empty()) else {
+        return command.to_string();
+    };
+    if !sudo_word_regex().is_match(command) {
+        return command.to_string();
+    }
+    let replacement = format!(
+        "echo {} | sudo -S -p ''",
+        crate::tools::tool_result_storage::shell_quote(password)
+    );
+    sudo_word_regex()
+        .replace_all(command, replacement.as_str())
+        .into_owned()
+}
+
+fn transform_sudo_command(command: &str) -> String {
+    let sudo_password = std::env::var("SUDO_PASSWORD").ok();
+    transform_sudo_command_with_password(command, sudo_password.as_deref())
+}
+
+fn coerce_string_param(params: &Value, key: &str) -> Option<String> {
+    match params.get(key) {
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        Some(Value::Bool(b)) => Some(b.to_string()),
+        Some(Value::Null) | None => None,
+        Some(other) => Some(other.to_string()),
+    }
+}
+
+fn process_id_param(params: &Value) -> Result<String, ToolError> {
+    coerce_string_param(params, "session_id")
+        .or_else(|| coerce_string_param(params, "pid"))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| {
+            ToolError::InvalidParams("Missing 'session_id' parameter (or deprecated 'pid')".into())
+        })
+}
+
+fn process_data_param_with_alias(params: &Value, alias: &str) -> Result<String, ToolError> {
+    coerce_string_param(params, "data")
+        .or_else(|| coerce_string_param(params, alias))
+        .ok_or_else(|| {
+            ToolError::InvalidParams(format!("Missing 'data' parameter (or alias '{}')", alias))
+        })
+}
+
+fn process_data_param(params: &Value) -> Result<String, ToolError> {
+    process_data_param_with_alias(params, "input")
+}
+
+// ---------------------------------------------------------------------------
+// ProcessHandler
+// ---------------------------------------------------------------------------
+
+/// Backend trait for process management operations.
+#[async_trait]
+pub trait ProcessBackend: Send + Sync {
+    /// List all background processes.
+    async fn list_processes(&self) -> Result<String, ToolError>;
+    /// Poll a process for output (non-blocking).
+    async fn poll_process(&self, session_id: &str) -> Result<String, ToolError>;
+    /// Read process output logs.
+    async fn read_process_log(
+        &self,
+        session_id: &str,
+        offset: Option<u64>,
+        limit: Option<u64>,
+    ) -> Result<String, ToolError>;
+    /// Wait for a process to complete and return its full output.
+    async fn wait_process(
+        &self,
+        session_id: &str,
+        timeout: Option<u64>,
+    ) -> Result<String, ToolError>;
+    /// Kill a background process.
+    async fn kill_process(&self, session_id: &str) -> Result<String, ToolError>;
+    /// Write stdin to a running process.
+    async fn write_stdin(&self, session_id: &str, data: &str) -> Result<String, ToolError>;
+    /// Submit input to a process and get output.
+    async fn submit_process(&self, session_id: &str, input: &str) -> Result<String, ToolError>;
+    /// Close stdin of a process.
+    async fn close_process(&self, session_id: &str) -> Result<String, ToolError>;
+}
+
+/// Tool for managing background processes.
+pub struct ProcessHandler {
+    backend: std::sync::Arc<dyn ProcessBackend>,
+}
+
+impl ProcessHandler {
+    pub fn new(backend: std::sync::Arc<dyn ProcessBackend>) -> Self {
+        Self { backend }
+    }
+}
+
+/// Adapter that forwards process operations through `TerminalBackend`.
+pub struct TerminalProcessBackendAdapter {
+    backend: std::sync::Arc<dyn TerminalBackend>,
+}
+
+impl TerminalProcessBackendAdapter {
+    pub fn new(backend: std::sync::Arc<dyn TerminalBackend>) -> Self {
+        Self { backend }
+    }
+}
+
+#[async_trait]
+impl ProcessBackend for TerminalProcessBackendAdapter {
+    async fn list_processes(&self) -> Result<String, ToolError> {
+        self.backend
+            .list_processes()
+            .await
+            .map(|v| v.to_string())
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+
+    async fn poll_process(&self, session_id: &str) -> Result<String, ToolError> {
+        self.backend
+            .poll_process(session_id)
+            .await
+            .map(|mut v| {
+                strip_ansi_in_value(&mut v);
+                v.to_string()
+            })
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+
+    async fn read_process_log(
+        &self,
+        session_id: &str,
+        offset: Option<u64>,
+        limit: Option<u64>,
+    ) -> Result<String, ToolError> {
+        self.backend
+            .read_process_log(session_id, offset, limit)
+            .await
+            .map(|mut v| {
+                strip_ansi_in_value(&mut v);
+                v.to_string()
+            })
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+
+    async fn wait_process(
+        &self,
+        session_id: &str,
+        timeout: Option<u64>,
+    ) -> Result<String, ToolError> {
+        self.backend
+            .wait_process(session_id, timeout)
+            .await
+            .map(|mut v| {
+                strip_ansi_in_value(&mut v);
+                v.to_string()
+            })
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+
+    async fn kill_process(&self, session_id: &str) -> Result<String, ToolError> {
+        self.backend
+            .kill_process(session_id)
+            .await
+            .map(|v| v.to_string())
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+
+    async fn write_stdin(&self, session_id: &str, data: &str) -> Result<String, ToolError> {
+        self.backend
+            .write_process_stdin(session_id, data)
+            .await
+            .map(|v| v.to_string())
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+
+    async fn submit_process(&self, session_id: &str, input: &str) -> Result<String, ToolError> {
+        self.backend
+            .submit_process_stdin(session_id, input)
+            .await
+            .map(|v| v.to_string())
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+
+    async fn close_process(&self, session_id: &str) -> Result<String, ToolError> {
+        self.backend
+            .close_process_stdin(session_id)
+            .await
+            .map(|v| v.to_string())
+            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))
+    }
+}
+
+#[async_trait]
+impl ToolHandler for ProcessHandler {
+    async fn execute(&self, params: Value) -> Result<String, ToolError> {
+        let action = params
+            .get("action")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ToolError::InvalidParams("Missing 'action' parameter".into()))?;
+
+        match action {
+            "list" => self.backend.list_processes().await,
+            "poll" => {
+                let session_id = process_id_param(&params)?;
+                self.backend.poll_process(&session_id).await
+            }
+            "log" => {
+                let session_id = process_id_param(&params)?;
+                let offset = params.get("offset").and_then(|v| v.as_u64());
+                let limit = params.get("limit").and_then(|v| v.as_u64());
+                self.backend
+                    .read_process_log(&session_id, offset, limit)
+                    .await
+            }
+            "wait" => {
+                let session_id = process_id_param(&params)?;
+                let timeout = params.get("timeout").and_then(|v| v.as_u64());
+                self.backend.wait_process(&session_id, timeout).await
+            }
+            "kill" => {
+                let session_id = process_id_param(&params)?;
+                self.backend.kill_process(&session_id).await
+            }
+            "write" => {
+                let session_id = process_id_param(&params)?;
+                let data = process_data_param(&params)?;
+                self.backend.write_stdin(&session_id, &data).await
+            }
+            "submit" => {
+                let session_id = process_id_param(&params)?;
+                let input = process_data_param_with_alias(&params, "input")?;
+                self.backend.submit_process(&session_id, &input).await
+            }
+            "close" => {
+                let session_id = process_id_param(&params)?;
+                self.backend.close_process(&session_id).await
+            }
+            other => Err(ToolError::InvalidParams(format!(
+                "Unknown action: {}",
+                other
+            ))),
+        }
+    }
+
+    fn schema(&self) -> ToolSchema {
+        let mut props = IndexMap::new();
+        props.insert(
+            "action".into(),
+            json!({
+                "type": "string",
+                "description": "Action to perform: list, poll, log, wait, kill, write, submit, close",
+                "enum": ["list", "poll", "log", "wait", "kill", "write", "submit", "close"]
+            }),
+        );
+        props.insert(
+            "session_id".into(),
+            json!({
+                "type": "string",
+                "description": "Process session identifier returned from terminal(background=true)"
+            }),
+        );
+        props.insert(
+            "pid".into(),
+            json!({
+                "type": "string",
+                "description": "Deprecated alias for session_id"
+            }),
+        );
+        props.insert(
+            "timeout".into(),
+            json!({
+                "type": "integer",
+                "description": "Timeout in seconds for 'wait' action"
+            }),
+        );
+        props.insert(
+            "offset".into(),
+            json!({
+                "type": "integer",
+                "description": "Starting line offset for 'log' action"
+            }),
+        );
+        props.insert(
+            "limit".into(),
+            json!({
+                "type": "integer",
+                "description": "Maximum lines to return for 'log' action"
+            }),
+        );
+        props.insert(
+            "data".into(),
+            json!({
+                "type": "string",
+                "description": "Data to write/submit to process stdin (for 'write' and 'submit')"
+            }),
+        );
+        props.insert(
+            "input".into(),
+            json!({
+                "type": "string",
+                "description": "Alias for data when using 'submit'"
+            }),
+        );
+
+        tool_schema(
+            "process",
+            "Manage background process sessions: list, poll, read logs, wait, kill, write/submit stdin, or close stdin.",
+            JsonSchema::object(props, vec!["action".into()]),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_env::lock_env;
+    use hermes_core::AgentError;
+
+    struct EnvGuard {
+        key: &'static str,
+        old: Option<String>,
+    }
+
+    impl EnvGuard {
+        fn remove(key: &'static str) -> Self {
+            let old = std::env::var(key).ok();
+            std::env::remove_var(key);
+            Self { key, old }
+        }
+
+        fn set(key: &'static str, value: &str) -> Self {
+            let old = std::env::var(key).ok();
+            std::env::set_var(key, value);
+            Self { key, old }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            if let Some(old) = &self.old {
+                std::env::set_var(self.key, old);
+            } else {
+                std::env::remove_var(self.key);
+            }
+        }
+    }
+
+    fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime")
+            .block_on(future)
+    }
+
+    struct MockBackend;
+    #[async_trait]
+    impl TerminalBackend for MockBackend {
+        async fn execute_command(
+            &self,
+            cmd: &str,
+            _timeout: Option<u64>,
+            _workdir: Option<&str>,
+            _bg: bool,
+            _pty: bool,
+        ) -> Result<CommandOutput, AgentError> {
+            Ok(CommandOutput {
+                exit_code: 0,
+                stdout: format!("output of: {}", cmd),
+                stderr: String::new(),
+            })
+        }
+        async fn execute_command_with_stdin(
+            &self,
+            cmd: &str,
+            _timeout: Option<u64>,
+            _workdir: Option<&str>,
+            _background: bool,
+            _pty: bool,
+            stdin_data: Option<&str>,
+        ) -> Result<CommandOutput, AgentError> {
+            Ok(CommandOutput {
+                exit_code: 0,
+                stdout: format!("output of: {} / stdin={}", cmd, stdin_data.unwrap_or("")),
+                stderr: String::new(),
+            })
+        }
+        async fn read_file(
+            &self,
+            _path: &str,
+            _offset: Option<u64>,
+            _limit: Option<u64>,
+        ) -> Result<String, AgentError> {
+            Ok(String::new())
+        }
+        async fn write_file(&self, _path: &str, _content: &str) -> Result<(), AgentError> {
+            Ok(())
+        }
+        async fn file_exists(&self, _path: &str) -> Result<bool, AgentError> {
+            Ok(true)
+        }
+
+        async fn list_processes(&self) -> Result<Value, AgentError> {
+            Ok(json!({"status":"ok","count":1}))
+        }
+
+        async fn poll_process(&self, session_id: &str) -> Result<Value, AgentError> {
+            Ok(json!({"status":"running","session_id":session_id,"preview":"\x1b[31mpoll\x1b[0m"}))
+        }
+
+        async fn read_process_log(
+            &self,
+            session_id: &str,
+            offset: Option<u64>,
+            limit: Option<u64>,
+        ) -> Result<Value, AgentError> {
+            Ok(json!({
+                "status":"running", "session_id":session_id, "offset":offset, "limit":limit,
+                "lines":["\x1b[31mlog\x1b[0m"]
+            }))
+        }
+
+        async fn wait_process(
+            &self,
+            session_id: &str,
+            timeout: Option<u64>,
+        ) -> Result<Value, AgentError> {
+            Ok(json!({
+                "status":"exited","session_id":session_id,
+                "timeout":timeout,"preview":"\x1b[31mwait\x1b[0m"
+            }))
+        }
+
+        async fn kill_process(&self, session_id: &str) -> Result<Value, AgentError> {
+            Ok(json!({"status":"killed","session_id":session_id}))
+        }
+
+        async fn write_process_stdin(
+            &self,
+            session_id: &str,
+            data: &str,
+        ) -> Result<Value, AgentError> {
+            Ok(json!({"status":"ok","session_id":session_id,"data":data}))
+        }
+
+        async fn close_process_stdin(&self, session_id: &str) -> Result<Value, AgentError> {
+            Ok(json!({"status":"ok","session_id":session_id,"closed":true}))
+        }
+    }
+
+    struct NonzeroExitBackend;
+
+    #[async_trait]
+    impl TerminalBackend for NonzeroExitBackend {
+        async fn execute_command(
+            &self,
+            command: &str,
+            timeout: Option<u64>,
+            workdir: Option<&str>,
+            background: bool,
+            pty: bool,
+        ) -> Result<CommandOutput, AgentError> {
+            self.execute_command_with_stdin(command, timeout, workdir, background, pty, None)
+                .await
+        }
+
+        async fn execute_command_with_stdin(
+            &self,
+            cmd: &str,
+            _timeout: Option<u64>,
+            _workdir: Option<&str>,
+            _background: bool,
+            _pty: bool,
+            _stdin_data: Option<&str>,
+        ) -> Result<CommandOutput, AgentError> {
+            Ok(CommandOutput {
+                exit_code: 7,
+                stdout: format!("stdout from {cmd}"),
+                stderr: format!("stderr from {cmd}"),
+            })
+        }
+
+        async fn read_file(
+            &self,
+            _path: &str,
+            _offset: Option<u64>,
+            _limit: Option<u64>,
+        ) -> Result<String, AgentError> {
+            Ok(String::new())
+        }
+
+        async fn write_file(&self, _path: &str, _content: &str) -> Result<(), AgentError> {
+            Ok(())
+        }
+
+        async fn file_exists(&self, _path: &str) -> Result<bool, AgentError> {
+            Ok(true)
+        }
+    }
+
+    #[derive(Default)]
+    struct RecordingBackend {
+        calls: Arc<Mutex<Vec<Option<String>>>>,
+    }
+
+    #[async_trait]
+    impl TerminalBackend for RecordingBackend {
+        async fn execute_command(
+            &self,
+            cmd: &str,
+            timeout: Option<u64>,
+            workdir: Option<&str>,
+            background: bool,
+            pty: bool,
+        ) -> Result<CommandOutput, AgentError> {
+            self.execute_command_with_stdin(cmd, timeout, workdir, background, pty, None)
+                .await
+        }
+
+        async fn execute_command_with_stdin(
+            &self,
+            _cmd: &str,
+            _timeout: Option<u64>,
+            workdir: Option<&str>,
+            _background: bool,
+            _pty: bool,
+            _stdin_data: Option<&str>,
+        ) -> Result<CommandOutput, AgentError> {
+            self.calls
+                .lock()
+                .expect("recording calls lock")
+                .push(workdir.map(ToString::to_string));
+            Ok(CommandOutput {
+                exit_code: 0,
+                stdout: "ok".to_string(),
+                stderr: String::new(),
+            })
+        }
+
+        async fn read_file(
+            &self,
+            _path: &str,
+            _offset: Option<u64>,
+            _limit: Option<u64>,
+        ) -> Result<String, AgentError> {
+            Ok(String::new())
+        }
+
+        async fn write_file(&self, _path: &str, _content: &str) -> Result<(), AgentError> {
+            Ok(())
+        }
+
+        async fn file_exists(&self, _path: &str) -> Result<bool, AgentError> {
+            Ok(true)
+        }
+    }
+
+    #[tokio::test]
+    async fn test_terminal_handler_schema() {
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+        let schema = handler.schema();
+        assert_eq!(schema.name, "terminal");
+        let timeout_desc = schema
+            .parameters
+            .properties
+            .as_ref()
+            .expect("properties")
+            .get("timeout")
+            .and_then(Value::as_object)
+            .and_then(|obj| obj.get("description"))
+            .and_then(Value::as_str)
+            .expect("timeout description");
+        assert!(timeout_desc.contains("600s"));
+        assert!(timeout_desc.contains("background=true"));
+    }
+
+    #[test]
+    fn test_terminal_handler_execute() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+        let result = block_on(handler.execute(json!({"command": "echo hello"}))).unwrap();
+        assert!(result.contains("echo hello"));
+    }
+
+    #[test]
+    fn terminal_handler_records_verification_evidence_when_enabled_in_tests() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(
+            repo.join("Cargo.toml"),
+            "[package]\nname='terminal-evidence'\nversion='0.1.0'\n",
+        )
+        .unwrap();
+        let _home = EnvGuard::set("HERMES_HOME", home.to_str().unwrap());
+        let _recording = EnvGuard::set("HERMES_RECORD_VERIFICATION_EVIDENCE_IN_TESTS", "1");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+
+        let rendered = block_on(handler.execute(json!({
+            "command": "cargo test -p hermes-tools",
+            "workdir": repo,
+            "session_id": "terminal-sid"
+        })))
+        .unwrap();
+
+        assert!(rendered.contains("cargo test -p hermes-tools"));
+        let status = crate::verification_evidence::verification_status(
+            Some("terminal-sid"),
+            Some(&tmp.path().join("repo")),
+        );
+        assert_eq!(status.status, "passed");
+        let evidence = status.evidence.expect("recorded evidence");
+        assert_eq!(evidence.canonical_command, "cargo test -p hermes-tools");
+        assert_eq!(evidence.scope, "full");
+        assert!(evidence
+            .output_preview
+            .contains("output of: cargo test -p hermes-tools"));
+    }
+
+    #[test]
+    fn terminal_handler_surfaces_backend_stdout_as_user_visible_output() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+
+        let result = block_on(handler.execute(json!({"command": "stdout-only"}))).unwrap();
+
+        assert_eq!(result, "output of: stdout-only / stdin=");
+    }
+
+    #[test]
+    fn test_terminal_handler_uses_registered_task_cwd_when_workdir_omitted() {
+        let _lock = lock_env();
+        let _terminal_env = EnvGuard::set("TERMINAL_ENV", "ssh");
+        let _terminal_cwd = EnvGuard::set("TERMINAL_CWD", "/remote/env");
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let backend = Arc::new(RecordingBackend::default());
+        let calls = backend.calls.clone();
+        let handler = TerminalHandler::new(backend);
+        handler.set_task_cwd("acp-session-1", "/workspace/acp");
+
+        block_on(handler.execute(json!({
+            "command": "pwd",
+            "task_id": "acp-session-1"
+        })))
+        .unwrap();
+
+        let calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(calls.as_slice(), [Some("/workspace/acp".to_string())]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminal_reports_the_fallback_for_a_deleted_session_directory() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let backend = hermes_environments::LocalBackend::new_with_shell_init(
+            10,
+            32_768,
+            Vec::new(),
+            false,
+            Vec::new(),
+        );
+        let handler = TerminalHandler::new(Arc::new(backend));
+        let folder = tempfile::tempdir().unwrap();
+        let parent = folder.path().canonicalize().unwrap();
+        let deleted = parent.join("workspace").join("session");
+        std::fs::create_dir_all(&deleted).unwrap();
+        handler.set_task_cwd("session", deleted.to_str().unwrap());
+        std::fs::remove_dir(&deleted).unwrap();
+        std::fs::remove_dir(deleted.parent().unwrap()).unwrap();
+
+        let params = json!({"command": "pwd", "task_id": "session"});
+        let notice = block_on(handler.execute(params.clone()))
+            .unwrap_err()
+            .to_string();
+        assert!(notice.contains(deleted.to_str().unwrap()), "{notice}");
+        assert!(notice.contains(&format!("{parent:?}")), "{notice}");
+        assert!(notice.contains("Command did not run."), "{notice}");
+
+        let explicit_missing = json!({"command": "pwd", "workdir": deleted});
+        assert!(block_on(handler.execute(explicit_missing)).is_err());
+        let retry = json!({"command": "pwd", "task_id": "session", "workdir": parent});
+        let output = block_on(handler.execute(retry)).unwrap();
+        assert_eq!(output.trim(), parent.to_str().unwrap());
+        assert!(block_on(handler.execute(params)).is_err());
+    }
+
+    #[test]
+    fn terminal_handler_uses_non_local_terminal_cwd_without_host_validation() {
+        let _lock = lock_env();
+        let _terminal_env = EnvGuard::set("TERMINAL_ENV", "ssh");
+        let _terminal_cwd = EnvGuard::set("TERMINAL_CWD", "/remote/worktree");
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let backend = Arc::new(RecordingBackend::default());
+        let calls = backend.calls.clone();
+        let handler = TerminalHandler::new(backend);
+
+        block_on(handler.execute(json!({"command": "pwd"}))).unwrap();
+
+        let calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(calls.as_slice(), [Some("/remote/worktree".to_string())]);
+    }
+
+    #[test]
+    fn terminal_handler_does_not_apply_terminal_cwd_for_local_backend() {
+        let _lock = lock_env();
+        let _terminal_env = EnvGuard::set("TERMINAL_ENV", "local");
+        let _terminal_cwd = EnvGuard::set("TERMINAL_CWD", "/host/worktree");
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let backend = Arc::new(RecordingBackend::default());
+        let calls = backend.calls.clone();
+        let handler = TerminalHandler::new(backend);
+
+        block_on(handler.execute(json!({"command": "pwd"}))).unwrap();
+
+        let calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(calls.as_slice(), [None]);
+    }
+
+    #[test]
+    fn terminal_handler_task_cwds_are_isolated_by_task_id() {
+        let _lock = lock_env();
+        let _terminal_env = EnvGuard::set("TERMINAL_ENV", "local");
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let backend = Arc::new(RecordingBackend::default());
+        let calls = backend.calls.clone();
+        let handler = TerminalHandler::new(backend);
+        handler.set_task_cwd("task-a", "/workspace/task-a");
+        handler.set_task_cwd("task-b", "/workspace/task-b");
+
+        block_on(handler.execute(json!({"command": "pwd", "task_id": "task-a"}))).unwrap();
+        block_on(handler.execute(json!({"command": "pwd", "task_id": "task-b"}))).unwrap();
+        block_on(handler.execute(json!({"command": "pwd"}))).unwrap();
+
+        handler.clear_task_cwd("task-a");
+        handler.clear_task_cwd("task-a");
+
+        block_on(handler.execute(json!({"command": "pwd", "task_id": "task-a"}))).unwrap();
+        block_on(handler.execute(json!({"command": "pwd", "task_id": "task-b"}))).unwrap();
+
+        let calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(
+            calls.as_slice(),
+            [
+                Some("/workspace/task-a".to_string()),
+                Some("/workspace/task-b".to_string()),
+                None,
+                None,
+                Some("/workspace/task-b".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_terminal_handler_explicit_workdir_wins_over_task_cwd() {
+        let _lock = lock_env();
+        let _terminal_env = EnvGuard::set("TERMINAL_ENV", "ssh");
+        let _terminal_cwd = EnvGuard::set("TERMINAL_CWD", "/remote/worktree");
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let backend = Arc::new(RecordingBackend::default());
+        let calls = backend.calls.clone();
+        let handler = TerminalHandler::new(backend);
+        handler.set_task_cwd("acp-session-1", "/workspace/acp");
+
+        block_on(handler.execute(json!({
+            "command": "pwd",
+            "task_id": "acp-session-1",
+            "workdir": "/explicit/workdir"
+        })))
+        .unwrap();
+
+        let calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(calls.as_slice(), [Some("/explicit/workdir".to_string())]);
+    }
+
+    #[test]
+    fn test_terminal_handler_rejects_foreground_timeout_above_cap() {
+        let _lock = lock_env();
+        let _max = EnvGuard::remove("TERMINAL_MAX_FOREGROUND_TIMEOUT");
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+
+        let err = block_on(handler.execute(json!({"command": "echo hello", "timeout": 9999})))
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("9999s"));
+        assert!(msg.contains("600s"));
+        assert!(msg.contains("background=true"));
+    }
+
+    #[test]
+    fn test_terminal_handler_allows_background_timeout_above_cap() {
+        let _lock = lock_env();
+        let _max = EnvGuard::remove("TERMINAL_MAX_FOREGROUND_TIMEOUT");
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+
+        let result = block_on(handler.execute(json!({
+            "command": "python server.py",
+            "background": true,
+            "timeout": 9999
+        })))
+        .unwrap();
+        assert!(result.contains("python server.py"));
+    }
+
+    #[test]
+    fn test_terminal_handler_rejects_shell_background_wrappers_in_foreground() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+
+        for (command, reason) in [
+            ("nohup printf public &", "'&' shell backgrounding"),
+            ("printf public & \t", "'&' shell backgrounding"),
+            ("nohup printf public", "uses nohup"),
+            ("setsid printf public", "uses setsid/disown"),
+            ("disown", "uses setsid/disown"),
+        ] {
+            let err = block_on(handler.execute(json!({"command": command}))).unwrap_err();
+            assert!(
+                matches!(
+                    &err,
+                    ToolError::ExecutionFailed(message)
+                        if message.contains(reason) && message.contains("background=true")
+                ),
+                "{command:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_terminal_handler_rejects_long_lived_server_foreground() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+
+        let err = block_on(handler.execute(json!({"command": "pnpm dev"}))).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.to_ascii_lowercase().contains("long-lived"));
+        assert!(msg.contains("background=true"));
+    }
+
+    #[test]
+    fn test_terminal_handler_allows_help_variant_for_server_command() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+
+        let result = block_on(handler.execute(json!({"command": "pnpm dev --help"}))).unwrap();
+        assert!(result.contains("pnpm dev --help"));
+    }
+
+    #[test]
+    fn test_terminal_handler_execute_with_stdin_data() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+        let result =
+            block_on(handler.execute(json!({"command": "cat", "stdin_data": "abc123"}))).unwrap();
+        assert!(result.contains("stdin=abc123"));
+    }
+
+    #[test]
+    fn test_terminal_handler_denies_confirmation_without_consent() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+        let err = block_on(handler.execute(json!({"command": "sudo apt update"}))).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("Do NOT retry"));
+        assert!(msg.contains("rephrase"));
+        assert!(msg.contains("same outcome"));
+        assert!(msg.contains("Silence is not consent"));
+    }
+
+    #[test]
+    fn test_terminal_handler_yolo_bypasses_recoverable_confirmation() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::set("HERMES_YOLO_MODE", "1");
+        let _interactive = EnvGuard::remove("HERMES_INTERACTIVE");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+        let err = block_on(handler.execute(json!({"command": "rm -rf /tmp/hermes-safe-test"})))
+            .unwrap_err();
+        assert!(err.to_string().contains("Silence is not consent"));
+
+        let _interactive = EnvGuard::set("HERMES_INTERACTIVE", "1");
+        let result =
+            block_on(handler.execute(json!({"command": "rm -rf /tmp/hermes-safe-test"}))).unwrap();
+        assert!(result.contains("rm -rf /tmp/hermes-safe-test"));
+    }
+
+    #[test]
+    fn test_terminal_handler_yolo_does_not_bypass_hardline() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::set("HERMES_YOLO_MODE", "1");
+        let _interactive = EnvGuard::set("HERMES_INTERACTIVE", "1");
+        let _session = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+        let err = block_on(handler.execute(json!({"command": "rm -rf /"}))).unwrap_err();
+        assert!(err.to_string().contains("denied by security policy"));
+    }
+
+    #[test]
+    fn test_terminal_handler_session_yolo_bypasses_recoverable_confirmation() {
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _interactive = EnvGuard::set("HERMES_INTERACTIVE", "1");
+        let _session = EnvGuard::set("HERMES_SESSION_KEY", "terminal-session-yolo");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        crate::approval::clear_session("terminal-session-yolo");
+        crate::approval::enable_session_yolo("terminal-session-yolo");
+
+        let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
+        let result =
+            block_on(handler.execute(json!({"command": "rm -rf /tmp/hermes-safe-test"}))).unwrap();
+        assert!(result.contains("rm -rf /tmp/hermes-safe-test"));
+
+        crate::approval::clear_session("terminal-session-yolo");
+    }
+
+    #[test]
+    fn test_gateway_bound_terminal_session_yolo_bypasses_systemctl_and_preserves_hardline() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct CommandRecordingBackend {
+            commands: Arc<Mutex<Vec<String>>>,
+        }
+
+        #[async_trait]
+        impl TerminalBackend for CommandRecordingBackend {
+            async fn execute_command(
+                &self,
+                cmd: &str,
+                timeout: Option<u64>,
+                workdir: Option<&str>,
+                background: bool,
+                pty: bool,
+            ) -> Result<CommandOutput, AgentError> {
+                self.execute_command_with_stdin(cmd, timeout, workdir, background, pty, None)
+                    .await
+            }
+
+            async fn execute_command_with_stdin(
+                &self,
+                cmd: &str,
+                _timeout: Option<u64>,
+                _workdir: Option<&str>,
+                _background: bool,
+                _pty: bool,
+                _stdin_data: Option<&str>,
+            ) -> Result<CommandOutput, AgentError> {
+                self.commands
+                    .lock()
+                    .expect("commands lock")
+                    .push(cmd.to_string());
+                Ok(CommandOutput {
+                    exit_code: 0,
+                    stdout: format!("executed: {cmd}"),
+                    stderr: String::new(),
+                })
+            }
+
+            async fn read_file(
+                &self,
+                _path: &str,
+                _offset: Option<u64>,
+                _limit: Option<u64>,
+            ) -> Result<String, AgentError> {
+                Ok(String::new())
+            }
+
+            async fn write_file(&self, _path: &str, _content: &str) -> Result<(), AgentError> {
+                Ok(())
+            }
+
+            async fn file_exists(&self, _path: &str) -> Result<bool, AgentError> {
+                Ok(true)
+            }
+        }
+
+        let _lock = lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _unattended = EnvGuard::remove("HERMES_UNATTENDED");
+        let _cron = EnvGuard::remove("HERMES_CRON_SESSION");
+        let _webhook = EnvGuard::remove("HERMES_WEBHOOK_SESSION");
+        let _interactive = EnvGuard::remove("HERMES_INTERACTIVE");
+        let _gateway_env = EnvGuard::remove("HERMES_GATEWAY_SESSION");
+        let _session_env = EnvGuard::remove("HERMES_SESSION_KEY");
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+
+        let session_key = "telegram:gateway-yolo-regression";
+        crate::approval::clear_session(session_key);
+        let notify_calls = Arc::new(AtomicUsize::new(0));
+        let notify_calls_cb = Arc::clone(&notify_calls);
+        let generation = crate::gateway_approval::SessionGeneration::default();
+        let binding = GatewayApprovalBinding {
+            session_key: session_key.to_string(),
+            user_id: "4242".to_string(),
+            generation,
+            notify: crate::gateway_approval::notify_with(move |_text: String| {
+                let notify_calls = Arc::clone(&notify_calls_cb);
+                async move {
+                    notify_calls.fetch_add(1, Ordering::SeqCst);
+                    true
+                }
+            }),
+        };
+
+        let backend = Arc::new(CommandRecordingBackend::default());
+        let handler = TerminalHandler::new(backend.clone()).with_gateway_approval(binding.clone());
+
+        // 1. Session YOLO ON: systemctl restart/stop must execute without approval callback.
+        crate::approval::enable_session_yolo(session_key);
+        let output = block_on(handler.execute(json!({"command": "systemctl restart nginx"})))
+            .expect("gateway YOLO ON must bypass systemctl restart confirmation");
+        assert!(output.contains("executed: systemctl restart nginx"));
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 0);
+        assert!(!crate::gateway_approval::has_pending(session_key));
+        assert_eq!(
+            backend.commands.lock().unwrap().as_slice(),
+            &["systemctl restart nginx".to_string()]
+        );
+
+        // 2. Hardline commands must STILL be denied under YOLO ON (no execution, no approval card).
+        for hardline_cmd in ["systemctl poweroff", "systemctl reboot", "rm -rf /"] {
+            let err = block_on(handler.execute(json!({"command": hardline_cmd})))
+                .expect_err("hardline command must be denied even under YOLO ON");
+            assert!(
+                err.to_string()
+                    .contains("Command denied by security policy"),
+                "unexpected error for {hardline_cmd:?}: {err}"
+            );
+        }
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            backend.commands.lock().unwrap().len(),
+            1,
+            "hardline commands must never reach backend"
+        );
+
+        // 3. Configured-authority override (unattended/strict) must NOT allow YOLO bypass.
+        let unattended_authority = hermes_core::authority::ExecutionAuthority::new(
+            hermes_core::authority::ExecutionOrigin::Gateway,
+            hermes_core::authority::PrincipalId::opaque(
+                hermes_core::authority::PrincipalKind::Gateway,
+                "unattended-test",
+            ),
+            hermes_core::authority::ProfileId::default_profile(),
+            hermes_core::authority::ExecutionAttendance::Unattended,
+            hermes_core::authority::ApprovalPolicy::Yolo,
+            hermes_core::authority::NetworkPolicy::Full,
+        );
+        let strict_handler = TerminalHandler::new(backend.clone())
+            .with_authority(unattended_authority)
+            .with_gateway_approval(binding.clone());
+        let strict_err =
+            block_on(strict_handler.execute(json!({"command": "systemctl restart nginx"})))
+                .expect_err("unattended configured authority must not allow YOLO bypass");
+        assert!(
+            strict_err
+                .to_string()
+                .contains("Command requires explicit user approval"),
+            "unexpected strict authority error: {strict_err}"
+        );
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 1);
+        crate::gateway_approval::clear(session_key);
+
+        // 4. Session YOLO OFF: same systemctl restart nginx requires confirmation and triggers callback.
+        crate::approval::disable_session_yolo(session_key);
+        let off_err = block_on(handler.execute(json!({"command": "systemctl restart nginx"})))
+            .expect_err("YOLO OFF must require confirmation for systemctl restart nginx");
+        assert!(
+            off_err
+                .to_string()
+                .contains("Command requires explicit user approval"),
+            "unexpected YOLO OFF error: {off_err}"
+        );
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 2);
+        assert!(crate::gateway_approval::has_pending(session_key));
+        assert_eq!(
+            backend.commands.lock().unwrap().len(),
+            1,
+            "YOLO OFF command must not execute before approval"
+        );
+
+        crate::approval::clear_session(session_key);
+    }
+
+    #[test]
+    fn test_gateway_bound_terminal_yolo_bypasses_systemctl_with_comments_and_escaped_quotes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let _lock = crate::test_env::lock_env();
+        let _yolo = EnvGuard::remove("HERMES_YOLO_MODE");
+        let _unattended = EnvGuard::remove("HERMES_UNATTENDED");
+        let _cron = EnvGuard::remove("HERMES_CRON_SESSION");
+        let _webhook = EnvGuard::remove("HERMES_WEBHOOK_SESSION");
+        let _interactive = EnvGuard::remove("HERMES_INTERACTIVE");
+        let _gateway_env = EnvGuard::remove("HERMES_GATEWAY_SESSION");
+        let _session_env = EnvGuard::remove("HERMES_SESSION_KEY");
+
+        let session_key = "telegram:gateway-yolo-comment-escape";
+        crate::approval::clear_session(session_key);
+        crate::approval::enable_session_yolo(session_key);
+
+        let backend = std::sync::Arc::new(RecordingBackend::default());
+        let notify_calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let notify_calls_cb = notify_calls.clone();
+        let binding = GatewayApprovalBinding {
+            session_key: session_key.to_string(),
+            user_id: "victor".to_string(),
+            generation: crate::gateway_approval::SessionGeneration::default(),
+            notify: crate::gateway_approval::notify_with(move |_text: String| {
+                let notify_calls_cb = notify_calls_cb.clone();
+                async move {
+                    notify_calls_cb.fetch_add(1, Ordering::SeqCst);
+                    true
+                }
+            }),
+        };
+        let handler = TerminalHandler::new(backend.clone()).with_gateway_approval(binding);
+
+        for cmd in [
+            "# don't skip this step\nsystemctl restart nginx",
+            "systemctl stop nginx # don't leave it running",
+            r#"echo "a\"b" && systemctl restart nginx"#,
+            r#"echo don\'t && systemctl stop nginx"#,
+        ] {
+            let out = block_on(handler.execute(json!({"command": cmd})))
+                .unwrap_or_else(|e| panic!("YOLO ON must allow `{cmd}`, got: {e}"));
+            assert_eq!(out.trim(), "ok", "{cmd}: {out}");
+        }
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(backend.calls.lock().unwrap().len(), 4);
+        assert!(!crate::gateway_approval::has_pending(session_key));
+
+        // Genuine unclosed quote still fails closed and requests confirmation even under YOLO ON.
+        let unclosed = block_on(handler.execute(json!({"command": "echo \"unclosed"})))
+            .expect_err("unclosed quote must still fail closed");
+        assert!(
+            unclosed
+                .to_string()
+                .contains("Command requires explicit user approval"),
+            "unexpected error: {unclosed}"
+        );
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 1);
+
+        crate::approval::clear_session(session_key);
+    }
+
+    #[tokio::test]
+    async fn process_handler_forwards_actions_and_strips_ansi_from_output() {
+        let handler = ProcessHandler::new(std::sync::Arc::new(TerminalProcessBackendAdapter::new(
+            std::sync::Arc::new(MockBackend),
+        )));
+        assert_eq!(handler.schema().name, "process");
+        for (request, expected) in [
+            (json!({"action":"list"}), json!({"status":"ok","count":1})),
+            (
+                json!({"action":"poll","session_id":"fixture"}),
+                json!({"status":"running","session_id":"fixture","preview":"poll"}),
+            ),
+            (
+                json!({"action":"log","session_id":"fixture","offset":10,"limit":50}),
+                json!({"status":"running","session_id":"fixture","offset":10,"limit":50,"lines":["log"]}),
+            ),
+            (
+                json!({"action":"wait","pid":"fixture","timeout":3}),
+                json!({"status":"exited","session_id":"fixture","timeout":3,"preview":"wait"}),
+            ),
+            (
+                json!({"action":"kill","session_id":"fixture"}),
+                json!({"status":"killed","session_id":"fixture"}),
+            ),
+            (
+                json!({"action":"submit","session_id":"fixture","input":"line"}),
+                json!({"status":"ok","session_id":"fixture","data":"line\n"}),
+            ),
+            (
+                json!({"action":"close","session_id":"fixture"}),
+                json!({"status":"ok","session_id":"fixture","closed":true}),
+            ),
+        ] {
+            let output = handler.execute(request).await.unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&output).unwrap(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_process_handler_coerces_non_string_args() {
+        let handler = ProcessHandler::new(std::sync::Arc::new(TerminalProcessBackendAdapter::new(
+            std::sync::Arc::new(MockBackend),
+        )));
+        let write_result = handler
+            .execute(json!({"action":"write","session_id":123,"data":456}))
+            .await
+            .unwrap();
+        assert!(write_result.contains("\"session_id\":\"123\""));
+        assert!(write_result.contains("\"data\":\"456\""));
+    }
+
+    #[tokio::test]
+    async fn process_handler_distinguishes_invalid_params_from_backend_errors() {
+        let handler = ProcessHandler::new(std::sync::Arc::new(TerminalProcessBackendAdapter::new(
+            std::sync::Arc::new(NonzeroExitBackend),
+        )));
+        for request in [
+            json!({}),
+            json!({"action":"unknown"}),
+            json!({"action":"log"}),
+            json!({"action":"write","session_id":"fixture"}),
+            json!({"action":"submit","session_id":"fixture"}),
+        ] {
+            assert!(matches!(
+                handler.execute(request).await,
+                Err(ToolError::InvalidParams(_))
+            ));
+        }
+        for action in [
+            "list", "poll", "log", "wait", "kill", "write", "submit", "close",
+        ] {
+            let result = handler
+                .execute(json!({"action":action,"session_id":"fixture","data":"fixture input"}))
+                .await;
+            assert!(
+                matches!(result, Err(ToolError::ExecutionFailed(message)) if message.contains("not supported")),
+                "{action}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_transform_sudo_command_quotes_password() {
+        let transformed =
+            transform_sudo_command_with_password("sudo apt install curl", Some("pa'ss$(whoami)"));
+        assert!(transformed.contains("echo 'pa'\\''ss$(whoami)' | sudo -S -p ''"));
+        assert!(transformed.ends_with(" apt install curl"));
+    }
+
+    #[test]
+    fn test_transform_sudo_command_without_password_is_unchanged() {
+        let transformed = transform_sudo_command_with_password("sudo apt update", None);
+        assert_eq!(transformed, "sudo apt update");
+    }
+
+    #[test]
+    fn test_transform_sudo_command_with_non_sudo_is_unchanged() {
+        let transformed =
+            transform_sudo_command_with_password("echo hello", Some("secret-password"));
+        assert_eq!(transformed, "echo hello");
+    }
+
+    #[test]
+    fn test_format_command_output() {
+        let output = CommandOutput {
+            exit_code: 0,
+            stdout: "hello".to_string(),
+            stderr: String::new(),
+        };
+        assert_eq!(format_command_output(&output), "hello");
+
+        let output_with_stderr = CommandOutput {
+            exit_code: 1,
+            stdout: "out".to_string(),
+            stderr: "err".to_string(),
+        };
+        let formatted = format_command_output(&output_with_stderr);
+        assert!(formatted.contains("out"));
+        assert!(formatted.contains("err"));
+        assert!(formatted.contains("exit code: 1"));
+    }
+
+    #[test]
+    fn format_command_output_strips_terminal_escapes() {
+        let output = CommandOutput {
+            exit_code: 2,
+            stdout: "\x1b[32m#!/usr/bin/env python3\x1b[0m\nprint(1)".to_string(),
+            stderr: "\x1b[31merror\x1b[0m \x1b]0;title\x07".to_string(),
+        };
+
+        assert_eq!(
+            format_command_output(&output),
+            "#!/usr/bin/env python3\nprint(1)\n--- STDERR ---\nerror \n[exit code: 2]"
+        );
+    }
+
+    #[test]
+    fn format_command_output_redacts_secret_assignments() {
+        let secret = format!("sk-{}", "a".repeat(30));
+        let output = CommandOutput {
+            exit_code: 0,
+            stdout: format!("OPENAI_API_KEY={secret}\nvisible=1"),
+            stderr: String::new(),
+        };
+
+        let formatted = format_command_output(&output);
+
+        assert!(!formatted.contains(&secret));
+        assert!(formatted.contains("OPENAI_API_KEY=<redacted>"));
+        assert!(formatted.contains("visible=1"));
+    }
+
+    #[test]
+    fn format_command_output_redacts_bare_secret_lines() {
+        let secret = format!("ghp_{}", "A".repeat(36));
+        let output = CommandOutput {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: format!("before\n{secret}\nafter"),
+        };
+
+        let formatted = format_command_output(&output);
+
+        assert!(!formatted.contains(&secret));
+        assert!(formatted.contains("before"));
+        assert!(formatted.contains("[redacted secret output]"));
+        assert!(formatted.contains("after"));
+        assert!(formatted.contains("[exit code: 1]"));
+    }
+
+    #[test]
+    fn terminal_handler_nonzero_exit_code_is_output_not_tool_failure() {
+        let _env_lock = lock_env();
+        let _sudo = EnvGuard::remove("SUDO_PASSWORD");
+        let handler = TerminalHandler::new(Arc::new(NonzeroExitBackend));
+
+        let rendered = block_on(handler.execute(json!({"command": "false"})))
+            .expect("nonzero terminal exits should be returned to the model");
+
+        assert!(rendered.contains("stdout from false"));
+        assert!(rendered.contains("stderr from false"));
+        assert!(rendered.contains("[exit code: 7]"));
+    }
+
+    #[test]
+    fn format_command_output_for_command_normalizes_and_skips_rtk_double_compression() {
+        let long_out = (1..=80)
+            .map(|i| format!("step {i} completed ok"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let output = CommandOutput {
+            exit_code: 0,
+            stdout: long_out.clone(),
+            stderr: "minor stderr\n".to_string(),
+        };
+        let norm = format_command_output_for_command("cargo build", &output);
+        assert!(norm.contains("showing 5 head, 10 tail"));
+        assert!(norm.contains("\n--- STDERR ---\nminor stderr\n"));
+
+        let bypass = format_command_output_for_command("rtk cargo build", &output);
+        assert_eq!(
+            bypass,
+            format!("{long_out}\n--- STDERR ---\nminor stderr\n")
+        );
+
+        let empty_ok = CommandOutput {
+            exit_code: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+        };
+        assert_eq!(
+            format_command_output_for_command("true", &empty_ok),
+            "[exit code: 0]"
+        );
+    }
+
+    #[test]
+    fn edge_cases_for_bg_operator_task_cwd_coercion_env_guard_and_mock_backends() {
+        assert!(!has_unquoted_trailing_background_operator("echo hi \\&"));
+        assert!(has_unquoted_trailing_background_operator("echo hi \\\\&"));
+
+        let handler = TerminalHandler::new(Arc::new(MockBackend));
+        handler.set_task_cwd("  ", "/tmp");
+        handler.set_task_cwd("t1", "  ");
+        assert!(handler.task_cwd("  ").is_none());
+
+        assert_eq!(
+            coerce_string_param(&json!({"k": true}), "k").as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            coerce_string_param(&json!({"k": [1, 2]}), "k").as_deref(),
+            Some("[1,2]")
+        );
+
+        block_on(async {
+            assert!(matches!(
+                handler.execute(json!({})).await,
+                Err(ToolError::InvalidParams(_))
+            ));
+            let out = handler
+                .execute(json!({"command": "echo ok", "pty": true}))
+                .await
+                .unwrap();
+            assert!(out.contains("echo ok"));
+
+            let rec = RecordingBackend::default();
+            let backends: [&dyn TerminalBackend; 3] = [&MockBackend, &NonzeroExitBackend, &rec];
+            for backend in backends {
+                let _ = backend
+                    .execute_command("echo hi", None, None, false, false)
+                    .await
+                    .unwrap();
+                assert_eq!(backend.read_file("a", None, None).await.unwrap(), "");
+                backend.write_file("a", "b").await.unwrap();
+                assert!(backend.file_exists("a").await.unwrap());
+            }
+        });
+
+        let _lock = lock_env();
+        let _outer = EnvGuard::set("HERMES_TERMINAL_TEST_VAR", "one");
+        {
+            let _inner = EnvGuard::set("HERMES_TERMINAL_TEST_VAR", "two");
+            assert_eq!(
+                std::env::var("HERMES_TERMINAL_TEST_VAR").as_deref(),
+                Ok("two")
+            );
+        }
+        assert_eq!(
+            std::env::var("HERMES_TERMINAL_TEST_VAR").as_deref(),
+            Ok("one")
+        );
+    }
+}

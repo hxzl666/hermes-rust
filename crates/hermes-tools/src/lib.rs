@@ -1,0 +1,216 @@
+//! # hermes-tools
+//!
+//! Tool registry, toolset system, and tool implementations for Hermes Agent.
+//!
+//! This crate provides:
+//! - **ToolRegistry**: Central registry for all available tools with availability checks
+//! - **ToolsetManager**: Manages named groups of tools (toolsets) with recursive resolution
+//! - **Tool dispatch**: Parallel execution of multiple tool calls with budget enforcement
+//! - **Tool implementations**: Concrete handlers for web, terminal, file, browser, and more
+//! - **Approval system**: Dangerous command pattern detection for terminal safety
+
+pub mod ansi_strip;
+pub mod approval;
+pub mod backends;
+pub mod circuit_breaker;
+pub mod deferral;
+pub mod dispatch;
+mod file_state;
+pub mod gateway_approval;
+pub mod git_checkpoint;
+pub mod git_hook_approval;
+pub mod hashline;
+pub mod mcp_gateway;
+pub mod mcp_hints;
+pub mod register_builtins;
+pub mod registry;
+pub mod repo;
+pub mod rtk_filter;
+pub mod session_browsers;
+pub mod teams_pipeline;
+pub mod terminal_requirements;
+pub mod tls;
+pub mod tool_policy;
+pub mod tools;
+pub mod toolset;
+pub mod toolset_distributions;
+pub mod tts_streaming;
+pub mod v4a_patch;
+pub mod verification_evidence;
+pub mod website_policy;
+
+#[cfg(test)]
+pub(crate) mod test_env;
+
+// Re-export registry types
+pub use circuit_breaker::{
+    AdmissionGuard, BreakerState, CircuitBreaker, CircuitBreakerConfig, CircuitBreakerTripped,
+    TripKind,
+};
+pub use registry::{
+    ToolEntry, ToolEntryInfo, ToolExecutionOutcome, ToolOverrides, ToolRegistry, WeakToolRegistry,
+};
+pub use rtk_filter::RawModeState;
+pub use tool_policy::{
+    default_tool_policy_counters_path, load_tool_policy_counters, persist_tool_policy_counters,
+    ToolPolicyCounters, ToolPolicyDecision, ToolPolicyEngine, ToolPolicyMode,
+};
+
+// Re-export toolset types
+pub use deferral::{
+    assemble_tool_defs, build_bridge_handlers, build_catalog_listing, is_bridge_tool_name,
+    is_deferrable_tool, listing_token_budget, serialized_schemas_bytes, DeferralAssembly,
+    DeferredToolEntry, ListingForm, BRIDGE_TOOL_NAMES, DEFAULT_DEFERRED_TOOLS,
+    HERMES_CORE_DIRECT_TOOLS, TOOL_CALL_NAME, TOOL_DESCRIBE_NAME, TOOL_SEARCH_NAME,
+};
+pub use toolset::{Toolset, ToolsetError, ToolsetManager, DEFAULT_OFF_TOOLSETS};
+
+// Re-export dispatch
+pub use dispatch::{dispatch_single, dispatch_tools, DispatchedResult};
+
+// Re-export approval types
+pub use approval::{check_approval, ApprovalDecision, ApprovalManager};
+
+// Re-export credential guard
+pub mod credential_guard;
+pub use credential_guard::CredentialGuard;
+
+// Re-export all tool handler implementations and their backend traits
+pub use tools::alpha_snapshot::{MissionSnapshotHandler, ObjectiveSnapshotHandler};
+pub use tools::auth_snapshot::AuthSnapshotHandler;
+pub use tools::browser::{
+    BrowserBackHandler, BrowserBackend, BrowserClickHandler, BrowserConsoleHandler,
+    BrowserGetImagesHandler, BrowserNavigateHandler, BrowserPressHandler, BrowserScrollHandler,
+    BrowserSnapshotHandler, BrowserTypeHandler, BrowserVisionHandler, SharedBrowser,
+};
+pub use tools::clarify::{ClarifyBackend, ClarifyHandler};
+pub use tools::code_execution::{CodeExecutionBackend, ExecuteCodeHandler};
+pub use tools::computer_use::{ComputerUseBackend, ComputerUseHandler};
+pub use tools::credential_files::CredentialFilesHandler;
+pub use tools::cronjob::{CronjobBackend, CronjobHandler};
+pub use tools::dashboard_control::DashboardControlHandler;
+pub use tools::delegation::{DelegateTaskHandler, DelegationBackend};
+pub use tools::disk_cleanup::{DiskCleanup, DiskCleanupAutoTracker, DiskCleanupHandler};
+pub use tools::file::{
+    PatchBackend, PatchHandler, ReadFileHandler, SearchBackend, SearchFilesHandler,
+    WriteFileHandler,
+};
+pub use tools::harness_cockpit::HarnessCockpitHandler;
+pub use tools::homeassistant::{
+    HaCallServiceHandler, HaGetStateHandler, HaListEntitiesHandler, HaListServicesHandler,
+    HomeAssistantBackend,
+};
+pub use tools::image_gen::{
+    ImageGenBackend, ImageGenCapabilities, ImageGenerateHandler, ImageGenerateRequest,
+};
+pub use tools::integrations_snapshot::IntegrationsSnapshotHandler;
+pub use tools::managed_tool_gateway::ManagedToolGatewayHandler;
+pub use tools::memory::{MemoryBackend, MemoryHandler};
+pub use tools::messaging::{MessagingBackend, SendMessageHandler};
+pub use tools::mixture_of_agents::MixtureOfAgentsHandler;
+pub use tools::ops_snapshot::OpsSnapshotHandler;
+pub use tools::osv_check::OsvCheckHandler;
+pub use tools::process_registry::ProcessRegistryHandler;
+pub use tools::project_workspace::{ProjectFactsHandler, ProjectTreeHandler};
+pub use tools::raw_trace_control::RawTraceControlHandler;
+pub use tools::replay_trace_control::ReplayTraceControlHandler;
+pub use tools::runbook::RunbookControlHandler;
+pub use tools::session_search::{SessionSearchBackend, SessionSearchHandler};
+pub use tools::skill_commands;
+pub use tools::skill_utils;
+pub use tools::skills::{SkillManageHandler, SkillViewHandler, SkillsListHandler};
+pub use tools::spotify::{
+    SpotifyApiRequest, SpotifyBackend, SpotifyHandler, SpotifyHttpMethod, SpotifyTool,
+};
+pub use tools::telemetry_snapshot::TelemetrySnapshotHandler;
+pub use tools::terminal::{ProcessBackend, ProcessHandler, TerminalHandler};
+pub use tools::todo::{TodoBackend, TodoHandler};
+pub use tools::tool_policy_simulate::ToolPolicySimulateHandler;
+pub use tools::tool_result_storage::ToolResultStorageHandler;
+pub use tools::transcription::TranscriptionHandler;
+pub use tools::tts::{TextToSpeechHandler, TtsBackend};
+pub use tools::tts_premium::TtsPremiumHandler;
+pub use tools::ultra_autonomy::{UltraAutonomyHandler, UltraAutonomyState};
+pub use tools::ultra_features::{
+    builtin_ultra_feature_handlers, UltraFeatureHandler, UltraFeatureKind, UltraFeatureState,
+};
+pub use tools::url_safety::UrlSafetyHandler;
+pub use tools::video::{
+    VideoAnalyzeHandler, VideoBackend, VideoGenerateBackend, VideoGenerateHandler,
+    VideoGenerateRequest,
+};
+pub use tools::vision::{VisionAnalyzeHandler, VisionBackend};
+pub use tools::voice_mode::VoiceModeHandler;
+pub use tools::web::{
+    WebCrawlBackend, WebCrawlHandler, WebExtractBackend, WebExtractHandler, WebSearchBackend,
+    WebSearchHandler,
+};
+
+// Re-export real backend implementations
+pub use backends::browser::{
+    browser_backend_from_env, isolated_browser_backend_from_env, BrowserUseBrowserBackend,
+    BrowserUseConfig, BrowserbaseBrowserBackend, BrowserbaseConfig, CamoFoxBrowserBackend,
+    CdpBrowserBackend,
+};
+pub use backends::clarify::SignalClarifyBackend;
+pub use backends::code_execution::LocalCodeExecutionBackend;
+pub use backends::computer_use::CuaDriverBackend;
+pub use backends::cronjob::SignalCronjobBackend;
+pub use backends::delegation::{RpcDelegationBackend, SignalDelegationBackend};
+pub use backends::file::{LocalPatchBackend, LocalSearchBackend};
+pub use backends::homeassistant::HaRestBackend;
+pub use backends::image_gen::{
+    FalImageGenBackend, ImageGenRuntimeBackend, KreaImageGenBackend, KreaImageGenConfig,
+    OpenAICodexImageGenBackend, OpenAiImageGenBackend, OpenAiImageGenConfig,
+    OpenRouterCompatImageGenBackend, OpenRouterCompatImageGenConfig,
+    OpenRouterCompatImageProviderKind, XaiImageGenBackend, XaiImageGenConfig,
+};
+pub use backends::memory::FileMemoryBackend;
+pub use backends::memory_guard::{retrieved_echo_reason, secret_pattern};
+pub use backends::memory_scope::{
+    ensure_private_project_memory_dir, existing_project_memory_file, ProvenanceKey,
+    WorkspaceBinding, PROVENANCE_HMAC_VERSION,
+};
+pub use backends::memory_store::{
+    DeliveryOutcome, MemoryContext, MemoryEntryMeta, MemoryFreshness, MemoryProvenance,
+    MemoryScope, MemorySearchHit, MemorySelector, MemoryTrace,
+};
+pub use backends::messaging::SignalMessagingBackend;
+pub use backends::session_search::SqliteSessionSearchBackend;
+pub use backends::spotify::{SpotifyRuntimeCredentials, SpotifyWebApiBackend};
+pub use backends::todo::FileTodoBackend;
+pub use backends::tts::MultiTtsBackend;
+pub use backends::video::VisionFrameSamplingVideoBackend;
+pub use backends::video_gen::{
+    FalVideoGenBackend, VideoGenBackend, XaiVideoCredentials, XaiVideoGenBackend,
+};
+pub use backends::vision::OpenAiVisionBackend;
+pub use backends::web::{
+    crawl_backend_from_env_or_fallback, extract_backend_from_env_or_fallback,
+    search_backend_from_env_or_fallback, ExaExtractBackend, ExaSearchBackend, FallbackCrawlBackend,
+    FallbackSearchBackend, FirecrawlExtractBackend, FirecrawlSearchBackend, SimpleExtractBackend,
+    TavilyCrawlBackend, TavilyExtractBackend, TavilySearchBackend, XaiWebSearchBackend,
+};
+
+pub use teams_pipeline::{
+    build_summary_prompt, collect_call_metrics, collect_participants,
+    default_change_type_for_resource, expected_client_state, extract_meeting_id_from_resource,
+    heuristic_summary, maintain_graph_subscriptions, parse_summary_json, render_summary_markdown,
+    resolve_teams_pipeline_store_path, select_preferred_transcript, sync_graph_subscription_record,
+    GraphSubscription, HeuristicTeamsSummarizer, MeetingArtifact, MicrosoftGraphClient,
+    MicrosoftGraphTeamsBackend, MicrosoftGraphTokenProvider, SummaryParts, TeamsGraphBackend,
+    TeamsMeetingPipeline, TeamsMeetingPipelineJob, TeamsMeetingRef, TeamsMeetingSummaryPayload,
+    TeamsPipelineConfig, TeamsPipelineError, TeamsPipelineResult, TeamsPipelineStore,
+    TeamsSinkKind, TeamsSinkWriter, TeamsSummarizer, TeamsTranscriber,
+    TranscriptionToolTeamsTranscriber, DEFAULT_TEAMS_PIPELINE_STORE_FILENAME,
+};
+
+// Re-export builtin registration helper
+pub use register_builtins::{
+    register_builtin_tools, register_builtin_tools_with_browser,
+    register_builtin_tools_with_data_dir,
+};
+pub use session_browsers::{browser_overrides, unbound_browser, SessionBrowsers};
+
+// Re-export core types needed by consumers
+pub use hermes_core::{BudgetConfig, ToolCall, ToolError, ToolHandler, ToolResult, ToolSchema};

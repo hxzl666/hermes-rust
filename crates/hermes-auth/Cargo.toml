@@ -1,0 +1,40 @@
+[package]
+name = "hermes-auth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified authentication and credential management for Hermes"
+
+[dependencies]
+hermes-config = { workspace = true }
+hermes-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+jiff = { workspace = true }
+tokio = { workspace = true }
+base64 = { workspace = true }
+sha2 = "0.10"
+aes-gcm = "0.10"
+rand = "0.10.1"
+uuid = { workspace = true }
+tracing = { workspace = true }
+futures = { workspace = true }
+reqwest = { workspace = true }
+url = { workspace = true }
+tempfile = "3"
+
+# The sealing key lives in Credential Manager on Windows and, when the setting turns it on,
+# in the login keychain on macOS.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+keyring-core = "1.1.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { version = "1.1.0", default-features = false }
+
+[dev-dependencies]
+wiremock = "0.6"
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,243 @@
+[package]
+name = "hermes-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CLI/TUI interface for Reformed Agent"
+autobins = false
+default-run = "reformed"
+
+# Release archives package the `reformed` binary.
+[package.metadata.binstall]
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-linux-x86_64.tar.gz"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-linux-aarch64.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-linux-x86_64-musl.tar.gz"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-macos-aarch64.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-macos-x86_64.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-windows-x86_64.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-linux-aarch64-musl.tar.gz"
+
+[package.metadata.binstall.overrides.armv7-unknown-linux-musleabihf]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-linux-armv7-musl.tar.gz"
+
+[package.metadata.binstall.overrides.riscv64gc-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-linux-riscv64-musl.tar.gz"
+
+[package.metadata.binstall.overrides.i686-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-linux-i686-musl.tar.gz"
+
+[package.metadata.binstall.overrides.i686-pc-windows-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-windows-i686.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.i686-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-windows-i686.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-windows-aarch64.zip"
+pkg-fmt = "zip"
+
+# Linux packages for the release workflow: `cargo deb --no-build` and
+# `cargo generate-rpm` wrap the release binary already built for the target.
+# Build-time tools only; nothing here reaches the binary or Cargo.lock.
+[package.metadata.deb]
+name = "reformed-agent"
+maintainer = "Reformed Agent maintainers <333319867+yungSNAT@users.noreply.github.com>"
+copyright = "2026 Shea Winkler"
+license-file = ["../../LICENSE", "0"]
+extended-description = "A Rust implementation of the Hermes agent: command line, terminal UI and chat gateways in one binary with no Python or Node.js runtime."
+# The x86_64 package wraps the static musl binary, which needs no libc package.
+# The aarch64 package wraps the gnu binary: variant `gnu` adds its glibc 2.39 floor.
+depends = ""
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/reformed", "usr/bin/", "755"],
+    ["../../NOTICE", "usr/share/doc/reformed-agent/NOTICE", "644"],
+    ["../../UPSTREAM_ATTRIBUTION.md", "usr/share/doc/reformed-agent/UPSTREAM_ATTRIBUTION.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "reformed-agent"
+auto-req = "no"
+assets = [
+    { source = "target/release/reformed", dest = "/usr/bin/reformed", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/doc/reformed-agent/LICENSE", mode = "644", doc = true },
+    { source = "../../NOTICE", dest = "/usr/share/doc/reformed-agent/NOTICE", mode = "644", doc = true },
+    { source = "../../UPSTREAM_ATTRIBUTION.md", dest = "/usr/share/doc/reformed-agent/UPSTREAM_ATTRIBUTION.md", mode = "644", doc = true },
+]
+
+[package.metadata.deb.variants.gnu]
+depends = "libc6 (>= 2.39)"
+
+[package.metadata.generate-rpm.variants.gnu.requires]
+glibc = ">= 2.39"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/reformed-agent-windows-x86_64.zip"
+pkg-fmt = "zip"
+
+[features]
+coverage-gen = []
+default = ["gateway-adapters-all"]
+legacy-cli = []
+otlp = ["hermes-telemetry/otlp"]
+swarms = ["hermes-intelligence/swarms"]
+gateway-adapters-all = [
+    "gateway-telegram",
+    "gateway-discord",
+    "gateway-slack",
+    "gateway-whatsapp",
+    "gateway-signal",
+    "gateway-matrix",
+    "gateway-mattermost",
+    "gateway-dingtalk",
+    "gateway-feishu",
+    "gateway-wecom",
+    "gateway-wecom-callback",
+    "gateway-weixin",
+    "gateway-qqbot",
+    "gateway-bluebubbles",
+    "gateway-email",
+    "gateway-sms",
+    "gateway-homeassistant",
+    "gateway-ntfy",
+    "gateway-api-server",
+    "gateway-webhook",
+]
+gateway-telegram = ["hermes-gateway/telegram"]
+gateway-discord = ["hermes-gateway/discord"]
+gateway-slack = ["hermes-gateway/slack"]
+gateway-whatsapp = ["hermes-gateway/whatsapp"]
+gateway-signal = ["hermes-gateway/signal"]
+gateway-matrix = ["hermes-gateway/matrix"]
+gateway-mattermost = ["hermes-gateway/mattermost"]
+gateway-dingtalk = ["hermes-gateway/dingtalk"]
+gateway-feishu = ["hermes-gateway/feishu"]
+gateway-wecom = ["hermes-gateway/wecom"]
+gateway-wecom-callback = ["hermes-gateway/wecom-callback"]
+gateway-weixin = ["hermes-gateway/weixin"]
+gateway-qqbot = ["hermes-gateway/qqbot"]
+gateway-bluebubbles = ["hermes-gateway/bluebubbles"]
+gateway-email = ["hermes-gateway/email"]
+gateway-sms = ["hermes-gateway/sms"]
+gateway-homeassistant = ["hermes-gateway/homeassistant"]
+gateway-ntfy = ["hermes-gateway/ntfy"]
+gateway-api-server = ["hermes-gateway/api-server"]
+gateway-webhook = ["hermes-gateway/webhook"]
+
+[[bin]]
+name = "hermes"
+path = "src/bin/hermes_wrapper.rs"
+required-features = ["legacy-cli"]
+
+[[bin]]
+name = "reformed"
+path = "src/main.rs"
+
+[dependencies]
+hermes-core = { workspace = true }
+hermes-py = { workspace = true }
+hermes-provider-runtime = { workspace = true }
+hermes-app-runtime = { workspace = true }
+hermes-tool-planning = { workspace = true }
+hermes-agent = { workspace = true }
+hermes-tools = { workspace = true }
+hermes-config = { workspace = true }
+hermes-gateway = { workspace = true }
+hermes-desktop-gateway = { workspace = true }
+hermes-cli-ui = { workspace = true }
+hermes-cron = { workspace = true }
+# Backends that run through a local CLI (docker, ssh, singularity). Modal and
+# Daytona stay off: a configured one refuses to run (manager.rs).
+hermes-environments = { workspace = true, features = ["docker", "ssh", "singularity"] }
+hermes-mcp = { workspace = true }
+hermes-acp = { workspace = true }
+hermes-skills = { workspace = true }
+hermes-auth = { workspace = true }
+hermes-telemetry = { workspace = true }
+hermes-intelligence = { workspace = true }
+clap = { workspace = true }
+clap_complete = "4"
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+async-trait = { workspace = true }
+jiff = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+dirs = "6"
+reqwest = { workspace = true, features = ["blocking"] }
+flate2 = "1"
+tar = "0.4"
+serde_yaml = { workspace = true }
+regex = { workspace = true }
+qrcode = { workspace = true }
+urlencoding = "2"
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+base64 = { workspace = true }
+bytes = { workspace = true }
+aes-gcm = "0.10"
+rand = "0.10.1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+shlex = "1.3.0"
+arboard = "3.4"
+unicode-width = "0.1"
+tempfile = "3"
+toml = "0.8"
+rusqlite = { workspace = true, features = ["backup"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "0.0.19", features = ["kernel"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Power",
+    "Win32_System_SystemServices",
+] }
+
+[dev-dependencies]
+assert_cmd = "2"
+wiremock = "0.6"
+jiff = { workspace = true }
+hermes-core = { workspace = true }
+hermes-cron = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# Doubles as the stdio MCP server it configures, so it supplies its own main.
+[[test]]
+name = "cli_mcp_servers"
+harness = false
+
+[lints]
+workspace = true

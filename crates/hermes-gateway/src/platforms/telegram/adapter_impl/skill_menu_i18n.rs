@@ -1,0 +1,321 @@
+// Chinese (`zh-CN`) localization table for Telegram `setMyCommands` skill menu descriptions.
+//
+// Covers every bundled skill (`skills/`), optional skill (`optional-skills/`),
+// directory-name alias, and standard installed/hub skill slug. Unknown user-defined
+// skills fall back cleanly to their original `SKILL.md` description.
+
+/// Normalize a skill slug or Telegram command name to a canonical lowercase kebab-case key.
+pub(crate) fn normalize_skill_menu_slug(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut last_dash = false;
+    for ch in raw.trim().trim_start_matches('/').chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if matches!(ch, '-' | '_' | '.' | ' ' | '/') {
+            if !out.is_empty() && !last_dash {
+                out.push('-');
+                last_dash = true;
+            }
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// Strictly sorted (`key` ASCII lexicographical order) built-in translation table
+/// mapping normalized skill slugs to concise Chinese Telegram menu descriptions
+/// (each <= 40 chars to satisfy Telegram's skill menu description limit without truncation).
+const KNOWN_SKILL_DESCRIPTIONS_ZH: &[(&str, &str)] = &[
+    ("1password", "使用 1Password CLI 管理密钥与登录"),
+    ("3-statement-model", "在 Excel 构建三表联动财务模型"),
+    ("accelerate", "使用 Accelerate 简化 PyTorch 分布式训练"),
+    ("actual-setup", "在 Hermes 中配置 Actual Computer 推理"),
+    ("adversarial-ux-test", "模拟挑剔用户对应用开展对抗式 UX 评测"),
+    ("agent-merge-conflict-arbiter", "智能体间 Git 合并冲突的中立仲裁"),
+    ("agentmail", "通过 AgentMail 为智能体配置独立邮箱"),
+    ("airtable", "通过 REST API 读写与筛选 Airtable 记录"),
+    ("algorithmic-art", "使用算法与生成式代码创作视觉艺术"),
+    ("antigravity-cli", "操作 Antigravity CLI 插件、认证与沙箱"),
+    ("apple-notes", "通过 memo CLI 管理苹果备忘录"),
+    ("apple-reminders", "通过 remindctl 管理苹果提醒事项"),
+    ("archify", "生成可校验的交互式 HTML 架构图"),
+    ("architecture-diagram", "生成暗色主题 SVG 云与系统架构图"),
+    ("arxiv", "按关键词、作者或编号检索 arXiv 论文"),
+    ("ascii-art", "生成字符画与文本横幅（ASCII 艺术）"),
+    ("ascii-video", "将音视频转换为彩色 ASCII 动画 MP4/GIF"),
+    ("audiocraft", "AudioCraft 文本生成音乐与音效"),
+    ("audiocraft-audio-generation", "AudioCraft 文本生成音乐与音效"),
+    ("axolotl", "使用 Axolotl YAML 配置微调大模型"),
+    ("baoyu-article-illustrator", "按统一风格与配色为文章生成配图"),
+    ("baoyu-comic", "创作知识漫画、教程与人物传记漫画"),
+    ("baoyu-infographic", "生成多布局多风格信息图与数据可视化"),
+    ("bioinformatics", "生物信息学分析：基因组与单细胞等"),
+    ("blackbox", "委托 Blackbox AI CLI 执行多模型编程"),
+    ("blender-mcp", "通过 MCP 控制 Blender 3D 建模与动画"),
+    ("blocked-page-recovery", "应对 403/429、付费墙与反爬抓取受阻"),
+    ("blogwatcher", "监控博客与 RSS/Atom 订阅源更新"),
+    ("box", "管理 Box 云端文件、共享、搜索与元数据"),
+    ("brag", "使用 Hyperframes 制作项目发布宣传视频"),
+    ("brag-slim", "从项目或网址快速生成发布展示视频"),
+    ("brand-guidelines", "编写与套用品牌视觉与文案规范"),
+    ("canvas", "接入 Canvas LMS 获取课程与作业信息"),
+    ("canvas-design", "设计海报、画布与视觉排版作品"),
+    ("chroma", "使用 Chroma 向量数据库进行语义检索"),
+    ("claude-code", "委托 Claude Code CLI 开发功能与提交 PR"),
+    ("claude-design", "设计单页 HTML 落地页、演示稿与原型"),
+    ("cli", "通过 inference.sh CLI 运行百余款 AI 应用"),
+    ("clip", "使用 OpenAI CLIP 进行图文匹配与分类"),
+    ("cloudflare-temporary-deploy", "免账号临时部署 Cloudflare Worker"),
+    ("code-wiki", "为代码库生成 Wiki 文档与 Mermaid 图"),
+    ("codebase-inspection", "使用 pygount 统计代码行数与语言占比"),
+    ("codex", "委托 OpenAI Codex CLI 编写代码与 PR"),
+    ("comfyui", "使用 ComfyUI 生成图像、视频与音频"),
+    ("competitor-news-monitor", "监控竞品公司重大新闻并生成引用简报"),
+    ("comps-analysis", "在 Excel 构建可比公司估值对标分析"),
+    ("computer-use", "后台控制桌面操作并在必要时提示接管"),
+    ("concept-diagrams", "生成教学与科普类极简 SVG 概念图"),
+    ("craft-anything", "通过 Craft Anything MCP 深度剖析软件实现"),
+    ("creative-ideation", "运用结构化创意方法进行头脑风暴"),
+    ("darwinian-evolver", "使用演化循环自动优化提示词与代码"),
+    ("dcf-model", "在 Excel 构建现金流折现（DCF）估值模型"),
+    ("debugging-hermes-tui-commands", "调试 Hermes TUI、网关与斜杠命令"),
+    ("decision-questionnaire", "将复杂决策整理为结构化问卷文档"),
+    ("design-md", "编写与校验 DESIGN.md 设计令牌规范"),
+    ("distributed-llm-pretraining-torchtitan", "使用 TorchTitan 进行多卡分布式预训练"),
+    ("doc-coauthoring", "协作起草、审阅与打磨结构化文档"),
+    ("docker-management", "管理 Docker 容器、镜像、网络与 Compose"),
+    ("document-to-action-items", "从文档提取带引用的待办、期限与任务"),
+    ("docx", "创建、读取与编辑 Word（.docx）文档"),
+    ("dogfood", "探索式测试 Web 应用并沉淀缺陷报告"),
+    ("domain-intel", "域名被动侦察：子域名、SSL 与 WHOIS"),
+    ("draw-your-font", "将手写体照片转换为可安装 TTF 字体"),
+    ("dream-loop", "通过概念图迭代闭环打造 3D 场景"),
+    ("drug-discovery", "药物研发助手：ChEMBL 检索与分子分析"),
+    ("dspy", "使用 DSPy 构建声明式大模型与优化提示"),
+    ("duckduckgo-search", "通过 DuckDuckGo 免费搜索网页与资讯"),
+    ("dynamic-workflow", "编排多路并行与对抗校验的动态工作流"),
+    ("email-inbox-triage", "整理收件箱、排定优先级并安全草拟回复"),
+    ("embedding-atlas", "使用 Embedding Atlas 可视化分析向量集"),
+    ("evaluating-llms-harness", "使用 lm-eval-harness 评测大模型基准"),
+    ("evm", "只读查询多条 EVM 链钱包、代币与 Gas"),
+    ("excalidraw", "生成手绘风格 Excalidraw 架构与流程图"),
+    ("excel-author", "用 openpyxl 生成规范可审计 Excel 工作簿"),
+    ("faiss", "使用 FAISS 进行海量向量高速近邻检索"),
+    ("fastmcp", "使用 FastMCP 构建、测试与部署 MCP 服务"),
+    ("findmy", "在 macOS 通过 FindMy 追踪苹果设备"),
+    ("fine-tuning-with-trl", "使用 TRL 进行 SFT/DPO/PPO/GRPO 微调"),
+    ("fitness-nutrition", "制定健身训练计划与食物热量营养查询"),
+    ("flash-attention", "使用 Flash Attention 加速长序列注意力"),
+    ("frontend-design", "设计高质感前端界面与交互组件"),
+    ("gif-search", "从 Tenor 搜索并下载 GIF 动图"),
+    ("github", "通过 gh CLI 管理 GitHub PR、议题与仓库"),
+    ("github-auth", "配置 GitHub 令牌、SSH 密钥与 gh 登录"),
+    ("github-code-review", "审查 GitHub PR 差异并发表行内评论"),
+    ("github-issues", "创建、分拣、标记与指派 GitHub 议题"),
+    ("github-pr-workflow", "管理 GitHub PR 分支、提交、CI 与合并"),
+    ("github-repo-management", "克隆、创建、复刻仓库及管理远程与发布"),
+    ("gitnexus-explorer", "用 GitNexus 索引代码库并浏览知识图谱"),
+    ("godmode", "大模型红队越狱与安全边界测试"),
+    ("google-workspace", "操作 Gmail、日历、云盘、文档与表格"),
+    ("gradle-sandbox-tests", "排查沙箱环境中的 Gradle/JUnit 测试问题"),
+    ("grill-me", "实施前进行对抗式方案深度质询访谈"),
+    ("grok", "委托 xAI Grok CLI 开展功能开发与 PR"),
+    ("grounded-citations", "为回答与文档补充可核验的引用来源"),
+    ("guidance", "使用 Guidance 约束大模型结构化输出"),
+    ("heartmula", "使用 HeartMuLa 根据歌词与标签生成歌曲"),
+    ("here-now", "发布静态站点至 here.now 及云盘文件交接"),
+    ("herenow", "发布静态站点至 here.now 及云盘文件交接"),
+    ("hermes-agent", "配置、扩展或参与贡献 Hermes Agent"),
+    ("hermes-agent-skill-authoring", "编写与校验仓库内 SKILL.md 技能文档"),
+    ("hermes-atropos-environments", "构建与调试 Hermes Atropos 强化学习环境"),
+    ("hermes-s6-container-supervision", "配置与调试容器内 s6-overlay 进程监管"),
+    ("himalaya", "通过 Himalaya CLI 在终端收发 IMAP 邮件"),
+    ("honcho", "配置与使用 Honcho 跨会话用户记忆系统"),
+    ("huggingface-accelerate", "使用 Accelerate 简化 PyTorch 分布式训练"),
+    ("huggingface-hub", "通过 hf CLI 搜索、下载与上传模型数据集"),
+    ("huggingface-tokenizers", "高性能分词器训练与文本切分处理"),
+    ("humanizer", "去除文本 AI 味，改写为自然真实口吻"),
+    ("hyperframes", "用 HTML 编排渲染动画、字幕与视频合成"),
+    ("hyperliquid", "查询 Hyperliquid 行情、账户与交易复盘"),
+    ("ideation", "运用结构化创意方法进行头脑风暴"),
+    ("imessage", "在 macOS 通过 imsg CLI 收发 iMessage/短信"),
+    ("impeccable", "遵循高标准前端设计规范优化界面"),
+    ("inference-sh-cli", "通过 inference.sh CLI 运行百余款 AI 应用"),
+    ("instructor", "使用 Instructor 提取带校验的结构化数据"),
+    ("internal-comms", "撰写团队内部公告、周报与沟通文档"),
+    ("ip-as-logo", "设计小尺寸依然清晰的极简萌系 IP 徽标"),
+    ("jupyter-live-kernel", "通过实时 Jupyter 内核交互运行 Python"),
+    ("jupyter-notebook", "通过实时 Jupyter 内核交互运行 Python"),
+    ("kanban-orchestrator", "看板多智能体任务拆解与调度编排手册"),
+    ("kanban-video-orchestrator", "通过看板编排多智能体协作制作视频"),
+    ("kanban-worker", "Hermes 看板执行智能体实践与避坑指南"),
+    ("lambda-labs", "管理 Lambda Labs 按需与预留 GPU 云实例"),
+    ("lambda-labs-gpu-cloud", "管理 Lambda Labs 按需与预留 GPU 云实例"),
+    ("lbo-model", "在 Excel 构建杠杆收购（LBO）财务模型"),
+    ("linear", "通过 GraphQL API 管理 Linear 议题与项目"),
+    ("live-dashboard", "构建自动刷新实时数据的可视化仪表盘"),
+    ("llama-cpp", "使用 llama.cpp 本地推理 GGUF 与检索模型"),
+    ("llava", "使用 LLaVA 进行多模态视觉问答与理解"),
+    ("llm-wiki", "构建与查询互联 Markdown 个人知识库"),
+    ("lm-evaluation-harness", "使用 lm-eval-harness 评测大模型基准"),
+    ("macos-computer-use", "后台操控 macOS 桌面截屏与键鼠交互"),
+    ("manim-video", "使用 Manim 制作数学与算法科普动画"),
+    ("maps", "基于 OSM/OSRM 查地点、路线与时区"),
+    ("mcp-builder", "设计、开发与测试自定义 MCP 服务器"),
+    ("mcp-oauth-remote-gateway", "在无头网关为远程 MCP 配置手动 OAuth"),
+    ("mcporter", "使用 mcporter CLI 配置与直连调用 MCP"),
+    ("meeting-action-items", "将会议纪要提炼为决议、责任人与工单"),
+    ("meme-generation", "选取模板并叠加文字生成 PNG 表情包"),
+    ("memento-flashcards", "间隔重复记忆闪卡创建、测验与复习"),
+    ("merger-model", "在 Excel 构建并购增厚/稀释分析模型"),
+    ("microsoft-office", "创建、读取与编辑 Word/PPT/Excel 文档"),
+    ("minecraft-modpack-server", "搭建与管理 Minecraft 整合包服务器"),
+    ("modal", "使用 Modal 无服务器 GPU 运行与部署模型"),
+    ("modal-serverless-gpu", "使用 Modal 无服务器 GPU 运行与部署模型"),
+    ("mono-color", "生成单色或双色杂志风印刷海报图像"),
+    ("mpp-agent", "通过 MPP 协议自动支付 HTTP 402 API"),
+    ("nano-pdf", "通过自然语言指令编辑 PDF 文本与标题"),
+    ("native-mcp", "连接 MCP 服务器并注册 stdio/HTTP 工具"),
+    ("nemo-curator", "使用 NeMo Curator 进行 GPU 加速数据清洗"),
+    ("neuroskill-bci", "接入 NeuroSkill 脑机接口读取专注与状态"),
+    ("node-inspect-debugger", "通过 --inspect 与 CDP 调试 Node.js 程序"),
+    ("notion", "操作 Notion 页面、数据库与 Markdown 同步"),
+    ("obliteratus", "大模型拒答方向消融研究（OBLITERATUS）"),
+    ("obsidian", "读取、搜索、创建与编辑 Obsidian 笔记"),
+    ("ocr-and-documents", "从 PDF 与扫描件提取文本与 OCR 识别"),
+    ("one-three-one-rule", "用 1-3-1 框架输出技术方案与权衡建议"),
+    ("openclaw-migration", "将 OpenClaw 记忆与技能迁移至 Hermes"),
+    ("opencode", "委托 OpenCode CLI 编写代码与审查 PR"),
+    ("openhands", "委托 OpenHands CLI 执行多模型编程任务"),
+    ("openhue", "通过 OpenHue CLI 控制飞利浦 Hue 灯光"),
+    ("optimizing-attention-flash", "使用 Flash Attention 加速长序列注意力"),
+    ("osint-investigation", "基于公开记录开展 OSINT 开源情报调查"),
+    ("oss-forensics", "GitHub 仓库供应链取证与删除提交恢复"),
+    ("outlines", "使用 Outlines 约束生成 JSON/正则内容"),
+    ("p5js", "编写 p5.js 生成艺术、着色器与交互草图"),
+    ("page-agent", "在 Web 应用中嵌入纯 JS 页内 AI 交互助手"),
+    ("parallel-cli", "使用 Parallel CLI 开展联网检索与深研"),
+    ("pdf", "创建、读取、合并、填写与 OCR 编辑 PDF"),
+    ("peft", "使用 PEFT/LoRA/QLoRA 高效微调大模型"),
+    ("peft-fine-tuning", "使用 PEFT/LoRA/QLoRA 高效微调大模型"),
+    ("pinecone", "使用 Pinecone 托管向量库构建生产 RAG"),
+    ("pinggy-tunnel", "通过 SSH 与 Pinggy 免安装穿透本地端口"),
+    ("pixel-art", "使用复古主机调色板创作像素艺术图"),
+    ("plan", "规划模式：编写执行方案文档而不直接执行"),
+    ("pokemon-player", "通过无头模拟器与内存读取游玩宝可梦"),
+    ("polymarket", "查询 Polymarket 预测市场价格与盘口"),
+    ("popular-web-designs", "参考 54 套知名设计系统生成 HTML/CSS"),
+    ("powerpoint", "创建、读取与编辑 PowerPoint 演示文稿"),
+    ("pptx", "创建、读取与编辑 PowerPoint（.pptx）"),
+    ("pptx-author", "使用 python-pptx 生成数据溯源演示文稿"),
+    ("pr-lens", "将代码变更绘制为动态架构与数据流 SVG"),
+    ("pretext", "用 @chenglou/pretext 制作创意文字排版演示"),
+    ("product-price-monitor", "监控商品、机票与房源价格并到价提醒"),
+    ("property-listings", "将房源与租房信息整理为桌面卡片展示"),
+    ("publish-site", "版本化发布站点至 GitHub/CF/Netlify Pages"),
+    ("python-debugpy", "使用 pdb 与 debugpy 远程调试 Python 代码"),
+    ("pytorch-fsdp", "使用 PyTorch FSDP 进行大模型分片训练"),
+    ("pytorch-lightning", "使用 PyTorch Lightning 构建分布式训练流"),
+    ("qdrant", "使用 Qdrant 向量引擎构建高性能语义检索"),
+    ("qdrant-vector-search", "使用 Qdrant 向量引擎构建高性能语义检索"),
+    ("qmd", "用 qmd 在本地混合检索笔记、文档与纪要"),
+    ("requesting-code-review", "提交前代码审查：安全扫描与质量门禁"),
+    ("research-paper-writing", "撰写顶会机器学习论文（构思至投稿）"),
+    ("rest-graphql-debug", "调试 REST/GraphQL 接口状态码与认证问题"),
+    ("saelens", "使用 SAELens 训练与分析稀疏自编码器"),
+    ("scrapling", "使用 Scrapling 进行反爬抓取与网页采集"),
+    ("sdlc-review", "审查看板交付成果并路由验证结论"),
+    ("searxng-search", "通过 SearXNG 免费聚合多搜索引擎检索"),
+    ("segment-anything", "使用 SAM 进行零样本图像分割与掩码提取"),
+    ("segment-anything-model", "使用 SAM 进行零样本图像分割与掩码提取"),
+    ("serving-llms-vllm", "使用 vLLM 高吞吐部署大模型与 OpenAI API"),
+    ("sherlock", "跨 400+ 社交平台按用户名检索账号"),
+    ("shop", "商品目录搜索、结账、订单跟踪与退货"),
+    ("shopify", "通过 GraphQL 管理 Shopify 商品与订单"),
+    ("simple-english", "将英文改写为简明技术英语（STE100）"),
+    ("simplify-code", "三智能体并行精简与清理近期代码改动"),
+    ("simpo", "使用 SimPO 进行免参考模型偏好对齐训练"),
+    ("simpo-training", "使用 SimPO 进行免参考模型偏好对齐训练"),
+    ("siyuan", "通过 API 读写与检索思源笔记内容块"),
+    ("sketch", "快速生成 2-3 套 HTML 设计原型方案对比"),
+    ("skill-creator", "辅助设计与编写新的智能体技能模块"),
+    ("slack-gif-creator", "制作适配 Slack 尺寸的自定义 GIF 动图"),
+    ("slime", "使用 slime 框架进行大模型强化学习后训练"),
+    ("slime-rl-training", "使用 slime 框架进行大模型强化学习后训练"),
+    ("social-media-content-calendar", "规划多平台社媒内容排期与发布方案"),
+    ("solana", "查询 Solana 链上钱包、代币与交易数据"),
+    ("songsee", "使用 CLI 分析音频频谱图与声学特征"),
+    ("songwriting-and-ai-music", "歌词创作技巧与 Suno AI 音乐提示词编写"),
+    ("sparse-autoencoder-training", "使用 SAELens 训练与分析稀疏自编码器"),
+    ("spike", "正式开发前运行轻量技术验证实验"),
+    ("spotify", "控制 Spotify 播放、搜歌、歌单与设备"),
+    ("stable-diffusion", "使用 Stable Diffusion 进行文生图与图生图"),
+    ("stable-diffusion-image-generation", "使用 Stable Diffusion 进行文生图与图生图"),
+    ("stocks", "通过 Yahoo 查询股票行情、历史与加密币"),
+    ("stripe-link-cli", "通过 Stripe Link 执行智能体卡片支付"),
+    ("stripe-projects", "通过 Stripe Projects 开通 SaaS 并同步凭据"),
+    ("subagent-driven-development", "委派子智能体按计划开发并双阶段审查"),
+    ("systematic-debugging", "四阶段根因定位调试法，先查因再修复"),
+    ("teams-meeting-pipeline", "管理 Teams 会议纪要流水线与订阅任务"),
+    ("telephony", "接入 Twilio/Vapi 为智能体开通短信与电话"),
+    ("tensorrt-llm", "使用 NVIDIA TensorRT-LLM 优化推理延迟"),
+    ("test-driven-development", "测试驱动开发：先写失败测试再实现代码"),
+    ("theme-factory", "为演示稿与文档快速应用统一视觉主题"),
+    ("torchtitan", "使用 TorchTitan 进行多卡分布式预训练"),
+    ("touchdesigner-mcp", "通过 MCP 控制 TouchDesigner 实时视觉创作"),
+    ("trl-fine-tuning", "使用 TRL 进行 SFT/DPO/PPO/GRPO 微调"),
+    ("unreal-mcp", "通过官方 MCP 控制虚幻引擎搭建场景蓝图"),
+    ("unsloth", "使用 Unsloth 低显存高速微调 LoRA/QLoRA"),
+    ("vllm", "使用 vLLM 高吞吐部署大模型与 OpenAI API"),
+    ("watchers", "轮询监控 RSS、JSON API 与 GitHub 更新"),
+    ("web-artifacts-builder", "构建交互式前端单页 Web 应用作品"),
+    ("web-pentest", "授权范围内的 Web 应用渗透测试与报告"),
+    ("webapp-testing", "使用自动化工具测试与验证本地 Web 应用"),
+    ("webhook-subscriptions", "配置事件驱动的 Webhook 智能体触发订阅"),
+    ("weekly-review-planning", "每周复盘待办进展并制定下周执行计划"),
+    ("weights-and-biases", "使用 W&B 记录机器学习实验与模型面板"),
+    ("whisper", "使用 OpenAI Whisper 进行多语言语音转写"),
+    ("writing-plans", "编写拆解细致的工程实施计划文档"),
+    ("xlsx", "创建、分析与编辑 Excel（.xlsx）表格"),
+    ("xurl", "通过 xurl CLI 发推、搜索与管理 X/Twitter"),
+    ("youtube-content", "提取 YouTube 字幕并整理为摘要、推文或博客"),
+    ("yuanbao", "操作元宝群聊：@成员、查询群信息与成员"),
+];
+
+/// Look up a built-in Chinese menu description for a known skill slug.
+pub(crate) fn lookup_known_skill_description_zh(slug: &str) -> Option<&'static str> {
+    let key = normalize_skill_menu_slug(slug);
+    if key.is_empty() {
+        return None;
+    }
+    KNOWN_SKILL_DESCRIPTIONS_ZH
+        .binary_search_by_key(&key.as_str(), |(k, _)| *k)
+        .ok()
+        .map(|idx| KNOWN_SKILL_DESCRIPTIONS_ZH[idx].1)
+}
+
+/// Localize a skill's Telegram command-menu description using the built-in Chinese table.
+///
+/// Falls back to `original` (or a Chinese generic fallback if empty) only for unknown
+/// user-defined skills not present in the built-in catalog.
+pub(crate) fn localize_skill_menu_description(
+    slug: &str,
+    skill_name: Option<&str>,
+    original: &str,
+) -> String {
+    if let Some(zh) = lookup_known_skill_description_zh(slug) {
+        return zh.to_string();
+    }
+    if let Some(zh) = skill_name.and_then(lookup_known_skill_description_zh) {
+        return zh.to_string();
+    }
+    let trimmed = original.trim();
+    if trimmed.is_empty() {
+        format!("运行 {} 技能", slug.trim_start_matches('/'))
+    } else {
+        original.to_string()
+    }
+}

@@ -1,0 +1,22 @@
+# Ultra Feature Benchmarks
+
+Reformed Agent exposes a Rust-native ultra-feature benchmark surface for the competitive coding-agent outcomes that make a terminal harness feel unusually capable.
+
+```text
+ultra-feature-16
+  -> ultra-feature-2 smoke
+  -> ultra-feature-5 smoke
+  -> ultra-feature-6 symbols smoke
+  -> ultra-feature-10 smoke
+  -> ultra-feature-14 smoke
+```
+
+The benchmark is intentionally deterministic and local. It does not require GitHub Actions, remote services, Python, or paid provider calls.
+
+## Run
+
+```sh
+cargo run --locked -q -p hermes-parity-tools -- run-ultra-feature-benchmarks
+```
+
+The script runs focused Rust tests for the ultra-feature harness and then checks formatting for the Rust workspace.

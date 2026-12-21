@@ -1,0 +1,46 @@
+[package]
+name = "hermes-skills"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Skills system for Hermes Agent"
+
+[dependencies]
+hermes-config = { workspace = true }
+hermes-core = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+tracing = { workspace = true }
+reqwest = { workspace = true }
+jsonwebtoken = { workspace = true }
+minijinja = { workspace = true }
+jiff = { workspace = true }
+uuid = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+sha2 = "0.10"
+base64 = { workspace = true }
+ed25519-dalek = "3"
+regex = { workspace = true }
+directories = { workspace = true }
+md5 = "0.7"
+url = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Wdk_Foundation", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
+
+[features]
+coverage-gen = []
+
+[lints]
+workspace = true

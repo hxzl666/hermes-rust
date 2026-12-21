@@ -1,0 +1,29 @@
+[package]
+name = "hermes-provider-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Provider/model routing and LLM backend construction for Hermes"
+
+[dependencies]
+hermes-core = { workspace = true }
+hermes-config = { workspace = true }
+hermes-agent = { workspace = true }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+wiremock = "0.6"
+
+[features]
+coverage-gen = []
+
+[lints]
+workspace = true

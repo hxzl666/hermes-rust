@@ -1,0 +1,1238 @@
+//! OpenAI Responses API (Codex) protocol implementation.
+//!
+//! The Responses API (`POST /v1/responses`) is used by OpenAI Codex and similar
+//! models. It differs from chat completions in request/response format.
+
+use async_trait::async_trait;
+use futures::stream::BoxStream;
+use futures::StreamExt;
+use reqwest::{
+    header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE},
+    Client,
+};
+use serde_json::Value;
+use std::sync::Arc;
+use std::time::Duration;
+
+use hermes_core::{
+    AgentError, FunctionCall, FunctionCallDelta, LlmProvider, LlmResponse, Message, MessageRole,
+    StreamChunk, StreamDelta, ToolCall, ToolCallDelta, ToolSchema, UsageStats,
+};
+
+use crate::credential_pool::{mark_if_rate_limited, CredentialPool, ReplacedKey};
+use crate::provider::{
+    build_provider_http_client_with_policy, build_same_origin_provider_http_client,
+    codex_cloudflare_headers, format_reqwest_error, is_openai_dynamic_model_alias,
+    HttpTransportPolicy, OPENAI_CODEX_BASE_URL, OPENAI_CODEX_DYNAMIC_WIRE_MODEL,
+};
+use crate::rate_limit::RateLimitTracker;
+use crate::sse_buffer::SseEvents;
+
+const CODEX_RESPONSES_BETA_HEADER: &str = "responses=2026-02-06";
+
+fn request_timeout_duration(seconds: Option<f64>) -> Option<Duration> {
+    seconds.and_then(|value| {
+        if value.is_finite() && value > 0.0 {
+            Duration::try_from_secs_f64(value).ok()
+        } else {
+            None
+        }
+    })
+}
+
+/// OpenAI Responses API provider for Codex models.
+#[derive(Debug, Clone)]
+pub struct CodexProvider {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub headers: Vec<(String, String)>,
+    chatgpt_codex_backend: bool,
+    client: Client,
+    request_timeout: Option<Duration>,
+    transport_policy: HttpTransportPolicy,
+    pub rate_limiter: Option<Arc<RateLimitTracker>>,
+    pub credential_pool: Option<Arc<CredentialPool>>,
+    /// The credential that replaced `api_key` after a refresh, shared by clones.
+    replaced_api_key: ReplacedKey,
+    /// Whether `api_key` was loaded from the OAuth token store.
+    credential_from_oauth_store: bool,
+}
+
+impl CodexProvider {
+    pub fn new(api_key: impl Into<String>) -> Self {
+        let request_timeout = None;
+        Self {
+            base_url: "https://api.openai.com/v1".to_string(),
+            api_key: api_key.into(),
+            model: "codex-mini-latest".to_string(),
+            headers: Vec::new(),
+            chatgpt_codex_backend: false,
+            client: build_same_origin_provider_http_client(request_timeout),
+            request_timeout,
+            transport_policy: HttpTransportPolicy::SameOriginRedirect,
+            rate_limiter: None,
+            credential_pool: None,
+            replaced_api_key: ReplacedKey::default(),
+            credential_from_oauth_store: false,
+        }
+    }
+
+    /// Record whether this provider's credential came from the OAuth store.
+    pub fn with_oauth_store_credential(mut self, from_oauth_store: bool) -> Self {
+        self.credential_from_oauth_store = from_oauth_store;
+        self
+    }
+
+    pub fn with_model(mut self, model: impl Into<String>) -> Self {
+        self.model = model.into();
+        self
+    }
+
+    pub fn with_base_url(mut self, url: impl Into<String>) -> Self {
+        self.base_url = url.into();
+        self
+    }
+
+    pub fn with_headers(mut self, headers: Vec<(String, String)>) -> Self {
+        self.headers = headers;
+        self
+    }
+
+    pub fn with_optional_request_timeout_seconds(mut self, seconds: Option<f64>) -> Self {
+        self.request_timeout = request_timeout_duration(seconds);
+        if let Ok(client) =
+            build_provider_http_client_with_policy(self.request_timeout, self.transport_policy)
+        {
+            self.client = client;
+        }
+        self
+    }
+
+    /// Apply a transport-level isolation policy (e.g. `LocalOnly`, `NoRedirect`,
+    /// or explicit `Default` opt-out).
+    pub fn with_transport_policy(
+        mut self,
+        policy: HttpTransportPolicy,
+    ) -> Result<Self, AgentError> {
+        self.transport_policy = policy;
+        self.client =
+            build_provider_http_client_with_policy(self.request_timeout, self.transport_policy)?;
+        Ok(self)
+    }
+
+    pub fn with_request_timeout_seconds(self, seconds: f64) -> Self {
+        self.with_optional_request_timeout_seconds(Some(seconds))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn configured_request_timeout(&self) -> Option<Duration> {
+        self.request_timeout
+    }
+
+    pub fn with_rate_limiter(mut self, tracker: Arc<RateLimitTracker>) -> Self {
+        self.rate_limiter = Some(tracker);
+        self
+    }
+
+    pub fn with_credential_pool(mut self, pool: Arc<CredentialPool>) -> Self {
+        self.credential_pool = Some(pool);
+        self
+    }
+
+    fn effective_api_key(&self) -> String {
+        self.replaced_api_key
+            .effective(self.credential_pool.as_deref(), &self.api_key)
+    }
+
+    fn uses_chatgpt_codex_backend(&self) -> bool {
+        self.chatgpt_codex_backend
+            || self
+                .base_url
+                .trim()
+                .to_ascii_lowercase()
+                .contains("chatgpt.com/backend-api/codex")
+    }
+
+    fn effective_wire_model(&self, requested_model: &str) -> String {
+        let requested_model = requested_model.trim();
+        if self.uses_chatgpt_codex_backend() && is_openai_dynamic_model_alias(requested_model) {
+            OPENAI_CODEX_DYNAMIC_WIRE_MODEL.to_string()
+        } else {
+            requested_model.to_string()
+        }
+    }
+
+    fn request_headers(&self, api_key: &str) -> Vec<(String, String)> {
+        let mut headers = self.headers.clone();
+        if self.uses_chatgpt_codex_backend() {
+            for header in codex_cloudflare_headers(Some(api_key)) {
+                if !headers
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(&header.0))
+                {
+                    headers.push(header);
+                }
+            }
+            if !headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("OpenAI-Beta"))
+            {
+                headers.push((
+                    "OpenAI-Beta".to_string(),
+                    CODEX_RESPONSES_BETA_HEADER.to_string(),
+                ));
+            }
+        }
+        headers
+    }
+
+    fn request_builder(&self, url: &str, api_key: &str, body: &Value) -> reqwest::RequestBuilder {
+        let accept = if body.get("stream").and_then(Value::as_bool).unwrap_or(false) {
+            "text/event-stream"
+        } else {
+            "application/json"
+        };
+        let mut request = self
+            .client
+            .post(url)
+            .header(AUTHORIZATION, format!("Bearer {}", api_key))
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, accept);
+        for (name, value) in self.request_headers(api_key) {
+            request = request.header(name, value);
+        }
+        request.json(body)
+    }
+
+    pub fn openai_pro(api_key: impl Into<String>, model: impl Into<String>) -> Self {
+        let api_key = api_key.into();
+        let mut provider = Self::new(api_key.as_str())
+            .with_model(model)
+            .with_base_url(OPENAI_CODEX_BASE_URL)
+            .with_headers(codex_cloudflare_headers(Some(api_key.as_str())));
+        provider.chatgpt_codex_backend = true;
+        provider
+    }
+
+    async fn check_rate_limit(&self) {
+        if let Some(ref tracker) = self.rate_limiter {
+            if let Some(wait_duration) = tracker.should_wait() {
+                tracing::info!("Rate limited, waiting {:?}", wait_duration);
+                tokio::time::sleep(wait_duration).await;
+            }
+        }
+    }
+
+    fn update_rate_limit(&self, headers: &reqwest::header::HeaderMap) {
+        if let Some(ref tracker) = self.rate_limiter {
+            tracker.update_from_headers(headers);
+        }
+    }
+
+    /// Convert internal non-system messages to the Responses API input format.
+    ///
+    /// The Responses API uses a flat `input` array with items of different types:
+    /// - `{ "role": "user", "content": "..." }`
+    /// - `{ "role": "assistant", "content": "..." }`
+    /// - `{ "type": "function_call", "name": "...", "arguments": "...", "call_id": "..." }`
+    /// - `{ "type": "function_call_output", "call_id": "...", "output": "..." }`
+    fn convert_input(messages: &[Message]) -> Vec<Value> {
+        let mut input = Vec::new();
+        for msg in messages {
+            match msg.role {
+                MessageRole::System => {}
+                MessageRole::User => {
+                    let content_text = msg.content.as_deref().unwrap_or("");
+                    let content = if let Some(parts) =
+                        crate::provider::parse_acp_multimodal_parts(content_text)
+                    {
+                        let mut blocks = Vec::new();
+                        for part in &parts {
+                            let Some(obj) = part.as_object() else {
+                                continue;
+                            };
+                            match obj.get("type").and_then(Value::as_str).unwrap_or("") {
+                                "image_url" | "input_image" => {
+                                    let url = obj
+                                        .get("image_url")
+                                        .and_then(|v| v.get("url"))
+                                        .and_then(Value::as_str)
+                                        .or_else(|| obj.get("image_url").and_then(Value::as_str))
+                                        .or_else(|| obj.get("url").and_then(Value::as_str))
+                                        .unwrap_or("")
+                                        .trim();
+                                    if !url.is_empty() {
+                                        blocks.push(serde_json::json!({
+                                            "type": "input_image",
+                                            "image_url": url,
+                                        }));
+                                    }
+                                }
+                                _ => {
+                                    if let Some(text) = obj
+                                        .get("text")
+                                        .and_then(Value::as_str)
+                                        .filter(|s| !s.is_empty())
+                                    {
+                                        blocks.push(serde_json::json!({
+                                            "type": "input_text",
+                                            "text": text,
+                                        }));
+                                    }
+                                }
+                            }
+                        }
+                        if blocks.is_empty() {
+                            vec![serde_json::json!({
+                                "type": "input_text",
+                                "text": "",
+                            })]
+                        } else {
+                            blocks
+                        }
+                    } else {
+                        vec![serde_json::json!({
+                            "type": "input_text",
+                            "text": content_text,
+                        })]
+                    };
+                    input.push(serde_json::json!({
+                        "role": "user",
+                        "content": content,
+                    }));
+                }
+                MessageRole::Assistant => {
+                    if let Some(ref text) = msg.content {
+                        if !text.is_empty() {
+                            input.push(serde_json::json!({
+                                "role": "assistant",
+                                "content": [{
+                                    "type": "output_text",
+                                    "text": text
+                                }]
+                            }));
+                        }
+                    }
+                    if let Some(ref tool_calls) = msg.tool_calls {
+                        for tc in tool_calls {
+                            input.push(serde_json::json!({
+                                "type": "function_call",
+                                "name": tc.function.name,
+                                "arguments": tc.function.arguments,
+                                "call_id": tc.id
+                            }));
+                        }
+                    }
+                }
+                MessageRole::Tool => {
+                    input.push(serde_json::json!({
+                        "type": "function_call_output",
+                        "call_id": msg.tool_call_id.as_deref().unwrap_or(""),
+                        "output": msg.content.as_deref().unwrap_or("")
+                    }));
+                }
+            }
+        }
+        input
+    }
+
+    fn convert_instructions(messages: &[Message]) -> Option<String> {
+        let instructions = messages
+            .iter()
+            .filter(|msg| msg.role == MessageRole::System)
+            .filter_map(|msg| msg.content.as_deref())
+            .map(str::trim)
+            .filter(|content| !content.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        if instructions.is_empty() {
+            None
+        } else {
+            Some(instructions)
+        }
+    }
+
+    fn default_instructions() -> &'static str {
+        "You are Reformed Agent. Follow the user's instructions exactly."
+    }
+
+    fn should_forward_extra_body_key(key: &str) -> bool {
+        !crate::provider::is_local_control_key(key)
+    }
+
+    /// Convert tool schemas to Responses API function format.
+    fn convert_tools(tools: &[ToolSchema]) -> Vec<Value> {
+        tools
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "type": "function",
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters
+                })
+            })
+            .collect()
+    }
+
+    // The arguments are the provider chat methods' request fields plus the
+    // stream flag; grouping them would only repackage the trait's arguments.
+    #[allow(clippy::too_many_arguments)]
+    fn build_body(
+        &self,
+        messages: &[Message],
+        tools: &[ToolSchema],
+        max_tokens: Option<u32>,
+        temperature: Option<f64>,
+        effective_model: &str,
+        extra_body: Option<&Value>,
+        stream: bool,
+    ) -> Value {
+        let mut body = serde_json::json!({
+            "model": effective_model,
+            "instructions": Self::convert_instructions(messages)
+                .unwrap_or_else(|| Self::default_instructions().to_string()),
+            "input": Self::convert_input(messages),
+        });
+
+        if stream {
+            body["stream"] = serde_json::json!(true);
+        }
+        if let Some(mt) = max_tokens {
+            body["max_output_tokens"] = serde_json::json!(mt);
+        }
+        if let Some(temp) = temperature {
+            body["temperature"] = serde_json::json!(temp);
+        }
+        if !tools.is_empty() {
+            body["tools"] = serde_json::json!(Self::convert_tools(tools));
+        }
+        if let Some(Value::Object(map)) = extra_body {
+            for (k, v) in map {
+                if !Self::should_forward_extra_body_key(k) {
+                    continue;
+                }
+                body[k] = v.clone();
+            }
+        }
+        if self.uses_chatgpt_codex_backend() {
+            body["stream"] = serde_json::json!(true);
+            body["store"] = serde_json::json!(false);
+        }
+        if let Some(model) = body.get("model").and_then(Value::as_str) {
+            body["model"] = serde_json::json!(self.effective_wire_model(model));
+        }
+        body
+    }
+
+    /// Parse a Responses API response.
+    fn parse_response(json: &Value) -> Result<LlmResponse, AgentError> {
+        let mut content_text = String::new();
+        let mut tool_calls: Vec<ToolCall> = Vec::new();
+
+        if let Some(output) = json.get("output").and_then(|o| o.as_array()) {
+            for item in output {
+                let item_type = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                match item_type {
+                    "message" => {
+                        if let Some(content) = item.get("content").and_then(|c| c.as_array()) {
+                            for block in content {
+                                if let Some(text) = block.get("text").and_then(|t| t.as_str()) {
+                                    content_text.push_str(text);
+                                }
+                            }
+                        }
+                    }
+                    "function_call" => {
+                        let id = item
+                            .get("call_id")
+                            .and_then(|i| i.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let name = item
+                            .get("name")
+                            .and_then(|n| n.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let arguments = item
+                            .get("arguments")
+                            .and_then(|a| a.as_str())
+                            .unwrap_or("{}")
+                            .to_string();
+                        let extra_content =
+                            item.get("extra_content").filter(|v| !v.is_null()).cloned();
+                        tool_calls.push(ToolCall {
+                            id,
+                            function: FunctionCall { name, arguments },
+                            extra_content,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let usage = json.get("usage").map(responses_usage);
+
+        let model = json
+            .get("model")
+            .and_then(|m| m.as_str())
+            .unwrap_or("unknown")
+            .to_string();
+
+        let stop_reason = json
+            .get("status")
+            .and_then(|s| s.as_str())
+            .map(|s| match s {
+                "completed" => "stop".to_string(),
+                "incomplete" => "length".to_string(),
+                other => other.to_string(),
+            });
+
+        let message = Message {
+            role: MessageRole::Assistant,
+            content: if content_text.is_empty() {
+                None
+            } else {
+                Some(content_text)
+            },
+            tool_calls: if tool_calls.is_empty() {
+                None
+            } else {
+                Some(tool_calls)
+            },
+            tool_call_id: None,
+            name: None,
+            reasoning_content: None,
+            anthropic_content_blocks: None,
+            cache_control: None,
+        };
+
+        Ok(LlmResponse {
+            message,
+            usage,
+            model,
+            finish_reason: stop_reason,
+        })
+    }
+
+    fn parse_sse_event_block(event_block: &str) -> Option<(String, Value)> {
+        let mut event_type = String::new();
+        let mut event_data = String::new();
+
+        for line in event_block.lines() {
+            let line = line.trim();
+            if let Some(et) = line.strip_prefix("event: ") {
+                event_type = et.trim().to_string();
+            } else if let Some(d) = line.strip_prefix("data: ") {
+                event_data.push_str(d.trim());
+            }
+        }
+
+        if event_data.is_empty() {
+            return None;
+        }
+
+        let json: Value = serde_json::from_str(&event_data).ok()?;
+        Some((event_type, json))
+    }
+
+    async fn collect_streaming_response(
+        &self,
+        resp: reqwest::Response,
+        effective_model: &str,
+    ) -> Result<LlmResponse, AgentError> {
+        let mut events = SseEvents::open(resp).await?;
+        let mut content_text = String::new();
+        let mut completed_response: Option<Value> = None;
+
+        while let Some(event_block) = events.next().await {
+            let event_block = event_block?;
+            let Some((event_type, json)) = Self::parse_sse_event_block(&event_block) else {
+                continue;
+            };
+
+            match event_type.as_str() {
+                "response.output_text.delta" => {
+                    if let Some(delta) = json.get("delta").and_then(|d| d.as_str()) {
+                        content_text.push_str(delta);
+                    }
+                }
+                "response.completed" => {
+                    completed_response = json.get("response").cloned();
+                }
+                "response.failed" => {
+                    return Err(AgentError::LlmApi(format!("response failed: {json}")));
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(parsed) = completed_response
+            .and_then(|response| Self::parse_response(&response).ok())
+            .filter(|parsed| {
+                parsed.message.content.is_some() || parsed.message.tool_calls.is_some()
+            })
+        {
+            return Ok(parsed);
+        }
+
+        Ok(LlmResponse {
+            message: Message {
+                role: MessageRole::Assistant,
+                content: if content_text.is_empty() {
+                    None
+                } else {
+                    Some(content_text)
+                },
+                tool_calls: None,
+                tool_call_id: None,
+                name: None,
+                reasoning_content: None,
+                anthropic_content_blocks: None,
+                cache_control: None,
+            },
+            usage: None,
+            model: effective_model.to_string(),
+            finish_reason: Some("stop".to_string()),
+        })
+    }
+}
+
+#[async_trait]
+impl LlmProvider for CodexProvider {
+    fn active_credential(&self) -> Option<String> {
+        self.replaced_api_key
+            .active(self.credential_pool.as_deref(), &self.api_key)
+    }
+
+    fn credential_from_oauth_store(&self) -> bool {
+        self.credential_from_oauth_store && self.credential_pool.is_none()
+    }
+
+    fn replace_credential(&self, credential: &str) -> bool {
+        self.replaced_api_key
+            .replace(self.credential_pool.as_deref(), credential)
+    }
+
+    async fn chat_completion(
+        &self,
+        messages: &[Message],
+        tools: &[ToolSchema],
+        max_tokens: Option<u32>,
+        temperature: Option<f64>,
+        model: Option<&str>,
+        extra_body: Option<&Value>,
+    ) -> Result<LlmResponse, AgentError> {
+        self.check_rate_limit().await;
+        let effective_model = self.effective_wire_model(model.unwrap_or(&self.model));
+        let api_key = self.effective_api_key();
+
+        let body = self.build_body(
+            messages,
+            tools,
+            max_tokens,
+            temperature,
+            effective_model.as_str(),
+            extra_body,
+            false,
+        );
+
+        let url = format!("{}/responses", self.base_url.trim_end_matches('/'));
+
+        let resp = self
+            .request_builder(&url, &api_key, &body)
+            .send()
+            .await
+            .map_err(|e| {
+                AgentError::LlmApi(format!("HTTP request failed: {}", format_reqwest_error(&e)))
+            })?;
+
+        self.update_rate_limit(resp.headers());
+        mark_if_rate_limited(
+            self.credential_pool.as_deref(),
+            &api_key,
+            resp.status(),
+            resp.headers(),
+        );
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body_text = resp
+                .text()
+                .await
+                .unwrap_or_else(|_| "<no body>".to_string());
+            return Err(AgentError::LlmApi(format!(
+                "API error {status}: {body_text}"
+            )));
+        }
+
+        if self.uses_chatgpt_codex_backend() {
+            return self
+                .collect_streaming_response(resp, effective_model.as_str())
+                .await;
+        }
+
+        let resp_json: Value = resp
+            .json()
+            .await
+            .map_err(|e| AgentError::LlmApi(format!("Failed to parse response: {e}")))?;
+
+        Self::parse_response(&resp_json)
+    }
+
+    fn chat_completion_stream(
+        &self,
+        messages: &[Message],
+        tools: &[ToolSchema],
+        max_tokens: Option<u32>,
+        temperature: Option<f64>,
+        model: Option<&str>,
+        extra_body: Option<&Value>,
+    ) -> BoxStream<'static, Result<StreamChunk, AgentError>> {
+        let provider = self.clone();
+        let messages = messages.to_vec();
+        let tools = tools.to_vec();
+        let model = model.map(|s| s.to_string());
+        let extra_body = extra_body.cloned();
+
+        async_stream::stream! {
+            provider.check_rate_limit().await;
+            let effective_model = provider.effective_wire_model(model.as_deref().unwrap_or(&provider.model));
+            let api_key = provider.effective_api_key();
+
+            let body = provider.build_body(
+                &messages,
+                &tools,
+                max_tokens,
+                temperature,
+                effective_model.as_str(),
+                extra_body.as_ref(),
+                true,
+            );
+
+            let url = format!("{}/responses", provider.base_url.trim_end_matches('/'));
+
+            let resp = match provider
+                .request_builder(&url, &api_key, &body)
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    yield Err(AgentError::LlmApi(format!(
+                        "HTTP request failed: {}",
+                        format_reqwest_error(&e)
+                    )));
+                    return;
+                }
+            };
+
+            provider.update_rate_limit(resp.headers());
+            mark_if_rate_limited(provider.credential_pool.as_deref(), &api_key, resp.status(), resp.headers());
+
+            let mut events = match SseEvents::open(resp).await {
+                Ok(events) => events,
+                Err(e) => {
+                    yield Err(e);
+                    return;
+                }
+            };
+
+            while let Some(event_block) = events.next().await {
+                let event_block = match event_block {
+                    Ok(block) => block,
+                    Err(e) => {
+                        yield Err(e);
+                        return;
+                    }
+                };
+                let Some((event_type, json)) = CodexProvider::parse_sse_event_block(&event_block) else {
+                    continue;
+                };
+
+                match event_type.as_str() {
+                    "response.output_text.delta" => {
+                        if let Some(delta) = json.get("delta").and_then(|d| d.as_str()) {
+                            yield Ok(StreamChunk {
+                                delta: Some(StreamDelta {
+                                    content: Some(delta.to_string()),
+                                    tool_calls: None,
+                                    extra: None,
+                                }),
+                                finish_reason: None,
+                                usage: None,
+                            });
+                        }
+                    }
+                    "response.function_call_arguments.delta" => {
+                        let call_id = json.get("call_id").and_then(|i| i.as_str()).map(|s| s.to_string());
+                        let name = json.get("name").and_then(|n| n.as_str()).map(|s| s.to_string());
+                        let args_delta = json.get("delta").and_then(|d| d.as_str()).map(|s| s.to_string());
+                        yield Ok(StreamChunk {
+                            delta: Some(StreamDelta {
+                                content: None,
+                                tool_calls: Some(vec![ToolCallDelta {
+                                    index: 0,
+                                    id: call_id,
+                                    function: Some(FunctionCallDelta {
+                                        name,
+                                        arguments: args_delta,
+                                    }),
+                                }]),
+                                extra: None,
+                            }),
+                            finish_reason: None,
+                            usage: None,
+                        });
+                    }
+                    "response.completed" => {
+                        let usage = json.get("response").and_then(|r| r.get("usage")).map(responses_usage);
+                        yield Ok(StreamChunk {
+                            delta: None,
+                            finish_reason: Some("stop".to_string()),
+                            usage,
+                        });
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        .boxed()
+    }
+}
+
+/// Usage from a Responses API `usage` object. Its `input_tokens` includes the
+/// `input_tokens_details` counts read from and written to the prompt cache.
+fn responses_usage(u: &Value) -> UsageStats {
+    let count = |pointer: &str| u.pointer(pointer).and_then(Value::as_u64).unwrap_or(0);
+    let input = count("/input_tokens");
+    let output = count("/output_tokens");
+    let total_tokens = input.saturating_add(output);
+    let cache_read_tokens = count("/input_tokens_details/cached_tokens").min(input);
+    let cache_write_tokens =
+        count("/input_tokens_details/cache_write_tokens").min(input - cache_read_tokens);
+    UsageStats {
+        prompt_tokens: input,
+        completion_tokens: output,
+        total_tokens,
+        estimated_cost: None,
+        cache_read_tokens,
+        cache_write_tokens,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn codex_benches_a_pooled_key_that_gets_429() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(429))
+            .mount(&server)
+            .await;
+        let pool = Arc::new(CredentialPool::new(vec!["key-a".into(), "key-b".into()]));
+        let provider = CodexProvider::new("unused")
+            .with_base_url(server.uri())
+            .with_credential_pool(pool.clone());
+
+        let messages = [Message::user("Read the fixture")];
+        assert!(provider
+            .chat_completion(&messages, &[], None, None, None, None)
+            .await
+            .is_err());
+        assert_eq!(pool.get_key(), "key-b");
+        assert_eq!(pool.get_key(), "key-b", "the 429 key stays out of rotation");
+    }
+
+    #[test]
+    fn codex_provider_request_timeout_seconds_configures_client() {
+        let provider = CodexProvider::new("sk-test").with_request_timeout_seconds(45.0);
+
+        assert_eq!(
+            provider.configured_request_timeout(),
+            Some(Duration::from_secs(45))
+        );
+    }
+
+    #[test]
+    fn codex_provider_ignores_invalid_request_timeout_seconds() {
+        for value in [
+            None,
+            Some(0.0),
+            Some(-1.0),
+            Some(f64::INFINITY),
+            Some(f64::NAN),
+        ] {
+            let provider =
+                CodexProvider::new("sk-test").with_optional_request_timeout_seconds(value);
+            assert_eq!(provider.configured_request_timeout(), None);
+        }
+    }
+
+    #[test]
+    fn test_convert_input_basic() {
+        let messages = vec![
+            Message::system("You are helpful"),
+            Message::user("Hello"),
+            Message::assistant("Hi!"),
+        ];
+        let input = CodexProvider::convert_input(&messages);
+        assert_eq!(
+            CodexProvider::convert_instructions(&messages).as_deref(),
+            Some("You are helpful")
+        );
+        assert_eq!(input.len(), 2);
+        assert_eq!(input[0]["role"], "user");
+        assert_eq!(input[1]["role"], "assistant");
+        assert_eq!(input[0]["content"][0]["type"], "input_text");
+        assert_eq!(input[0]["content"][0]["text"], "Hello");
+        assert_eq!(input[1]["content"][0]["type"], "output_text");
+        assert_eq!(input[1]["content"][0]["text"], "Hi!");
+    }
+
+    #[test]
+    fn test_convert_input_with_tool_calls() {
+        let messages = vec![
+            Message::user("Read file"),
+            Message {
+                role: MessageRole::Assistant,
+                content: None,
+                tool_calls: Some(vec![ToolCall {
+                    id: "call_1".to_string(),
+                    function: FunctionCall {
+                        name: "read_file".to_string(),
+                        arguments: r#"{"path":"test.txt"}"#.to_string(),
+                    },
+                    extra_content: None,
+                }]),
+                tool_call_id: None,
+                name: None,
+                reasoning_content: None,
+                anthropic_content_blocks: None,
+                cache_control: None,
+            },
+            Message::tool_result("call_1", "file contents"),
+        ];
+        let input = CodexProvider::convert_input(&messages);
+        assert_eq!(input.len(), 3);
+        assert_eq!(input[1]["type"], "function_call");
+        assert_eq!(input[1]["name"], "read_file");
+        assert_eq!(input[2]["type"], "function_call_output");
+        assert_eq!(input[2]["call_id"], "call_1");
+    }
+
+    #[test]
+    fn responses_body_keeps_the_cache_tier_control_off_the_wire() {
+        let provider = CodexProvider::openai_pro("token", "gpt-5.5");
+        let extra_body = serde_json::json!({"prompt_cache_ttl": "1h"});
+        let body = provider.build_body(
+            &[Message::user("Say ok")],
+            &[],
+            None,
+            None,
+            "gpt-5.5",
+            Some(&extra_body),
+            false,
+        );
+        assert!(body.get("prompt_cache_ttl").is_none(), "{body}");
+    }
+
+    #[test]
+    fn openai_pro_body_uses_chatgpt_codex_contract() {
+        let provider = CodexProvider::openai_pro("token", "gpt-5.5");
+        let messages = vec![Message::system("Be exact"), Message::user("Say ok")];
+        let extra_body = serde_json::json!({
+            "strict_api": true,
+            "strict_tool_calls": true,
+            "provider_strict": true,
+            "service_tier": "fast"
+        });
+        let body = provider.build_body(
+            &messages,
+            &[],
+            None,
+            None,
+            "gpt-5.5",
+            Some(&extra_body),
+            false,
+        );
+
+        assert_eq!(body["model"], "gpt-5.5");
+        assert_eq!(body["instructions"], "Be exact");
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["store"], false);
+        assert_eq!(body["service_tier"], "fast");
+        assert!(body.get("strict_api").is_none());
+        assert!(body.get("strict_tool_calls").is_none());
+        assert!(body.get("provider_strict").is_none());
+        assert_eq!(body["input"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn openai_pro_dynamic_alias_uses_supported_chatgpt_wire_model() {
+        let provider = CodexProvider::openai_pro("token", "dynamic");
+        assert_eq!(
+            provider.effective_wire_model("dynamic"),
+            OPENAI_CODEX_DYNAMIC_WIRE_MODEL
+        );
+        assert_eq!(
+            provider.effective_wire_model("openai:dynamic"),
+            OPENAI_CODEX_DYNAMIC_WIRE_MODEL
+        );
+        assert_eq!(
+            provider.effective_wire_model("openai-codex:dynamic"),
+            OPENAI_CODEX_DYNAMIC_WIRE_MODEL
+        );
+        assert_eq!(provider.effective_wire_model("gpt-5.5"), "gpt-5.5");
+        assert_eq!(
+            provider.effective_wire_model("dynamic-runtime-model"),
+            "dynamic-runtime-model"
+        );
+
+        let body = provider.build_body(
+            &[Message::user("Say ok")],
+            &[],
+            None,
+            None,
+            provider.effective_wire_model("dynamic").as_str(),
+            None,
+            false,
+        );
+
+        assert_eq!(body["model"], OPENAI_CODEX_DYNAMIC_WIRE_MODEL);
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["store"], false);
+    }
+
+    #[test]
+    fn openai_pro_extra_body_cannot_restore_dynamic_wire_model() {
+        let provider = CodexProvider::openai_pro("token", "dynamic");
+        let extra_body = serde_json::json!({
+            "model": "dynamic",
+            "service_tier": "priority"
+        });
+
+        let body = provider.build_body(
+            &[Message::user("Say ok")],
+            &[],
+            None,
+            None,
+            OPENAI_CODEX_DYNAMIC_WIRE_MODEL,
+            Some(&extra_body),
+            false,
+        );
+
+        assert_eq!(body["model"], OPENAI_CODEX_DYNAMIC_WIRE_MODEL);
+        assert_eq!(body["service_tier"], "priority");
+    }
+
+    #[test]
+    fn codex_api_dynamic_alias_stays_literal_outside_chatgpt_backend() {
+        let provider = CodexProvider::new("sk-test").with_model("dynamic");
+
+        assert_eq!(provider.effective_wire_model("dynamic"), "dynamic");
+    }
+
+    #[test]
+    fn openai_pro_request_uses_json_body_and_sse_accept_contract() {
+        let token = "token";
+        let provider = CodexProvider::openai_pro(token, "gpt-5.5");
+        let body = provider.build_body(
+            &[Message::user("Say ok")],
+            &[],
+            None,
+            None,
+            "gpt-5.5",
+            None,
+            false,
+        );
+        let request = provider
+            .request_builder(
+                &format!("{}/responses", provider.base_url.trim_end_matches('/')),
+                token,
+                &body,
+            )
+            .build()
+            .expect("request");
+        let headers = request.headers();
+
+        assert_eq!(
+            headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+        assert_eq!(
+            headers.get(ACCEPT).and_then(|v| v.to_str().ok()),
+            Some("text/event-stream")
+        );
+        assert_eq!(
+            headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()),
+            Some("Bearer token")
+        );
+        assert_eq!(
+            headers.get("OpenAI-Beta").and_then(|v| v.to_str().ok()),
+            Some(CODEX_RESPONSES_BETA_HEADER)
+        );
+        assert_eq!(
+            headers.get("originator").and_then(|v| v.to_str().ok()),
+            Some("codex_cli_rs")
+        );
+    }
+
+    #[test]
+    fn test_parse_response_text() {
+        let json = serde_json::json!({
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": "Hello!"}]
+                }
+            ],
+            "model": "codex-mini-latest",
+            "status": "completed",
+            "usage": {"input_tokens": 10, "output_tokens": 5}
+        });
+        let resp = CodexProvider::parse_response(&json).unwrap();
+        assert_eq!(resp.message.content.as_deref(), Some("Hello!"));
+        assert_eq!(resp.finish_reason.as_deref(), Some("stop"));
+    }
+
+    #[test]
+    fn responses_usage_counts_cached_prompt_tokens() {
+        let json = serde_json::json!({
+            "output": [],
+            "model": "codex-mini-latest",
+            "status": "completed",
+            "usage": {"input_tokens": 100, "output_tokens": 5,
+                      "input_tokens_details": {"cached_tokens": 80, "cache_write_tokens": 15}}
+        });
+        let usage = CodexProvider::parse_response(&json).unwrap().usage.unwrap();
+        assert_eq!(
+            (
+                usage.prompt_tokens,
+                usage.cache_read_tokens,
+                usage.cache_write_tokens
+            ),
+            (100, 80, 15)
+        );
+        assert_eq!(usage.total_tokens, 105);
+
+        // Reads and writes are parts of `input_tokens`, so neither exceeds it.
+        let clamped = |details: Value| {
+            let usage = responses_usage(&serde_json::json!({
+                "input_tokens": 10, "output_tokens": 1, "input_tokens_details": details
+            }));
+            (usage.cache_read_tokens, usage.cache_write_tokens)
+        };
+        assert_eq!(clamped(serde_json::json!({"cached_tokens": 99})), (10, 0));
+        assert_eq!(
+            clamped(serde_json::json!({"cached_tokens": 4, "cache_write_tokens": 9})),
+            (4, 6)
+        );
+    }
+
+    #[test]
+    fn test_parse_response_tool_call() {
+        let json = serde_json::json!({
+            "output": [
+                {
+                    "type": "function_call",
+                    "call_id": "fc_1",
+                    "name": "read_file",
+                    "arguments": "{\"path\":\"test.txt\"}"
+                }
+            ],
+            "model": "codex-mini-latest",
+            "status": "completed"
+        });
+        let resp = CodexProvider::parse_response(&json).unwrap();
+        let tc = resp.message.tool_calls.as_ref().unwrap();
+        assert_eq!(tc.len(), 1);
+        assert_eq!(tc[0].id, "fc_1");
+        assert_eq!(tc[0].function.name, "read_file");
+    }
+
+    #[test]
+    fn codex_sends_the_replaced_credential_from_every_clone() {
+        let provider = CodexProvider::new("old-token");
+        let clone = provider.clone();
+        assert!(provider.replace_credential("new-token"));
+        assert_eq!(clone.effective_api_key(), "new-token");
+
+        let parsed = CodexProvider::parse_response(&serde_json::json!({
+            "model": "codex-mini-latest",
+            "status": "completed"
+        }))
+        .unwrap();
+        assert!(parsed.message.content.is_none());
+    }
+
+    async fn serve_once(raw_response: &'static [u8]) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = socket.read(&mut buf).await;
+            let _ = socket.write_all(raw_response).await;
+            let _ = socket.shutdown().await;
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn codex_rate_limit_truncated_error_and_empty_completed_stream() {
+        let tracker = Arc::new(RateLimitTracker::new());
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("retry-after", "0.005".parse().unwrap());
+        tracker.update_from_headers(&headers);
+
+        let err_url = serve_once(
+            b"HTTP/1.1 500 Internal Server Error\r\ntransfer-encoding: chunked\r\n\r\n20\r\npart",
+        )
+        .await;
+        let provider = CodexProvider::new("key")
+            .with_base_url(err_url)
+            .with_rate_limiter(tracker);
+        let err = provider
+            .chat_completion(&[Message::user("hi")], &[], None, None, None, None)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("<no body>"));
+        // After the 5ms retry-after elapses, check_rate_limit takes the no-wait path.
+        provider.check_rate_limit().await;
+
+        let sse_body = concat!(
+            "event: response.completed\n",
+            "data: {\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+        );
+        let sse_raw: &'static [u8] = Box::leak(
+            format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\r\n{}",
+                sse_body.len(),
+                sse_body
+            )
+            .into_bytes()
+            .into_boxed_slice(),
+        );
+        let sse_url = serve_once(sse_raw).await;
+        let resp = reqwest::get(&sse_url).await.unwrap();
+        let streamed = provider
+            .collect_streaming_response(resp, "gpt-5")
+            .await
+            .unwrap();
+        assert!(streamed.message.content.is_none());
+    }
+}
+
+#[cfg(all(test, any(coverage, feature = "coverage-gen")))]
+#[path = "api_bridge_coverage_gen.rs"]
+mod coverage_gen;
