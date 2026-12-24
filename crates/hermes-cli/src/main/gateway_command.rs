@@ -1258,6 +1258,7 @@ fn build_gateway_agent_callbacks(
     let gateway_for_tool_progress = gateway.clone();
     let platform_for_tool_progress = ctx.platform.clone();
     let chat_for_tool_progress = ctx.chat_id.clone();
+    let stream_boundary = ctx.stream_segment_boundary.clone();
     let on_tool_start: ToolStartCallback = Box::new(move |name: &str, args: &serde_json::Value| {
         let preview =
             build_tool_label_from_value(name, args, 60, friendly_tool_labels).unwrap_or_default();
@@ -1272,7 +1273,7 @@ fn build_gateway_agent_callbacks(
         if let Ok(mut guard) = tool_events_for_start.lock() {
             guard.push(event);
         }
-        if let Some(message) =
+        let message =
             should_emit_gateway_tool_progress(&tool_progress_mode, name, &tool_progress_seen)
                 .then(|| {
                     build_gateway_tool_progress_message_with_labels(
@@ -1284,8 +1285,17 @@ fn build_gateway_agent_callbacks(
                         friendly_tool_labels,
                     )
                 })
-                .flatten()
-        {
+                .flatten();
+        if let Some(boundary) = &stream_boundary {
+            // Streaming turn: route through the ordered drain loop so the
+            // current text segment freezes above this tool message.
+            let payload = message.map(|message| {
+                let parse_mode =
+                    gateway_tool_progress_parse_mode(&platform_for_tool_progress, &message);
+                (message, parse_mode)
+            });
+            boundary.emit(payload);
+        } else if let Some(message) = message {
             let gw = gateway_for_tool_progress.clone();
             let platform = platform_for_tool_progress.clone();
             let chat_id = chat_for_tool_progress.clone();

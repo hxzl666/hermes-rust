@@ -351,6 +351,29 @@ pub struct GatewayRuntimeContext {
     pub deferred_post_delivery_messages: Option<Arc<StdMutex<Vec<String>>>>,
     /// Release flag shared with handlers for post-delivery gating.
     pub deferred_post_delivery_released: Option<Arc<AtomicBool>>,
+    /// Streaming turns only: ordered segment-boundary sink. Tool progress is
+    /// delivered through this callback so text segments and tool messages
+    /// stay in event order instead of accumulating into one anchor message.
+    pub stream_segment_boundary: Option<StreamSegmentBoundary>,
+}
+
+/// Ordered tool-boundary callback for a streaming turn. The payload is the
+/// tool-progress message to display at the boundary, if any.
+#[derive(Clone)]
+pub struct StreamSegmentBoundary(
+    pub Arc<dyn Fn(Option<(String, Option<ParseMode>)>) + Send + Sync>,
+);
+
+impl std::fmt::Debug for StreamSegmentBoundary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StreamSegmentBoundary(..)")
+    }
+}
+
+impl StreamSegmentBoundary {
+    pub fn emit(&self, tool_progress: Option<(String, Option<ParseMode>)>) {
+        (self.0)(tool_progress);
+    }
 }
 
 impl GatewayRuntimeContext {

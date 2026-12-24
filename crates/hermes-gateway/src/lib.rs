@@ -54,6 +54,7 @@ pub use hermes_core::types::Message;
 pub use gateway::{
     collect_configured_provider_models, Gateway, GatewayRuntimeContext, SessionRewindHandler,
     SessionRewindRequest, SessionStopContinuationHandler, StopContinuationOutcome,
+    StreamSegmentBoundary,
 };
 
 // Re-export gateway cache/session-control contracts

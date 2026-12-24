@@ -1855,6 +1855,95 @@ async fn assert_gateway_review_notification_order(streaming: bool) {
 }
 
 #[tokio::test]
+async fn gateway_streaming_tool_boundaries_interleave_segments_in_event_order() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let session_mgr = Arc::new(SessionManager::new(SessionConfig::default()));
+    let mut dm_manager = DmManager::with_pair_behavior();
+    dm_manager.authorize_user("user1");
+    let gateway = Arc::new(Gateway::new(
+        session_mgr,
+        dm_manager,
+        GatewayConfig {
+            streaming_enabled: true,
+            ..Default::default()
+        },
+    ));
+    gateway
+        .register_adapter(
+            "thread-option-test",
+            Arc::new(ThreadOptionTestAdapter {
+                sends: sent.clone(),
+            }),
+        )
+        .await;
+    gateway
+        .set_streaming_handler_with_context(Arc::new(|_messages, context, on_chunk| {
+            Box::pin(async move {
+                let boundary = context
+                    .stream_segment_boundary
+                    .clone()
+                    .expect("streaming turn must carry a segment boundary");
+                // Tool first: no empty segment message may be created.
+                boundary.emit(Some(("tool-0".to_string(), None)));
+                on_chunk("先分析".to_string());
+                boundary.emit(Some(("tool-1".to_string(), None)));
+                // Consecutive tool: still no empty segment.
+                boundary.emit(Some(("tool-2".to_string(), None)));
+                on_chunk("再总结".to_string());
+                Ok("再总结".to_string())
+            })
+        }))
+        .await;
+    let incoming = IncomingMessage {
+        platform: "thread-option-test".into(),
+        chat_id: "chat1".into(),
+        user_id: "user1".into(),
+        text: "hello".into(),
+        message_id: None,
+        thread_id: None,
+        is_dm: true,
+    };
+    gateway.route_message(&incoming).await.unwrap();
+    let ordered: Vec<String> = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, text, _, _)| text.clone())
+        .collect();
+    assert_eq!(ordered, ["tool-0", "先分析", "tool-1", "tool-2", "再总结"]);
+}
+
+#[test]
+fn stream_tail_after_frozen_cases() {
+    let seg = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(stream_tail_after_frozen(&[], "全文", ""), "全文");
+    // Frozen narration is not part of the last-reply response: keep intact.
+    assert_eq!(
+        stream_tail_after_frozen(&seg(&["先分析"]), "最终结论", ""),
+        "最终结论"
+    );
+    // Short narration coincidentally prefixing the answer must not truncate.
+    assert_eq!(
+        stream_tail_after_frozen(&seg(&["好"]), "好的，结论是 X", ""),
+        "好的，结论是 X"
+    );
+    assert_eq!(
+        stream_tail_after_frozen(&seg(&["结论"]), "前面讨论过结论，最终建议采用方案 B", ""),
+        "前面讨论过结论，最终建议采用方案 B"
+    );
+    // Response already delivered verbatim as last frozen segment.
+    assert_eq!(
+        stream_tail_after_frozen(&seg(&["先分析", "最终结论"]), "最终结论", ""),
+        ""
+    );
+    // Live streamed tail in anchor: finalize edits it to the response.
+    assert_eq!(
+        stream_tail_after_frozen(&seg(&["先分析"]), "最终结论", "最终结"),
+        "最终结论"
+    );
+}
+
+#[tokio::test]
 async fn gateway_notifications_send_directly_when_the_queue_is_missing_or_poisoned() {
     let sent = Arc::new(Mutex::new(Vec::new()));
     let gateway = Arc::new(Gateway::new(
