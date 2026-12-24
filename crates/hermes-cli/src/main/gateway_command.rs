@@ -48,6 +48,7 @@ fn build_runtime_gateway_config(config: &GatewayConfig, state_root: &Path) -> Ru
         quick_commands: config.quick_commands.clone(),
         kanban_dispatch_in_gateway: config.kanban.dispatch_in_gateway,
         available_models: hermes_gateway::collect_configured_provider_models(&config.llm_providers),
+        llm_providers: config.llm_providers.clone(),
         ..RuntimeGatewayConfig::default()
     }
 }

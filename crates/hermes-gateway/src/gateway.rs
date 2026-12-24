@@ -129,6 +129,11 @@ pub struct GatewayConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub available_models: Vec<ModelPickerOption>,
 
+    /// Provider configs used to live-refresh picker models. Never serialized:
+    /// entries may carry API keys.
+    #[serde(skip)]
+    pub llm_providers: HashMap<String, LlmProviderConfig>,
+
     /// Optional override (seconds) for the Telegram post-start follow-up grace window
     /// (`None` reads `HERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS`, defaulting to 3.0s; `<= 0` disables).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -157,6 +162,7 @@ impl Default for GatewayConfig {
             quick_commands: BTreeMap::new(),
             kanban_dispatch_in_gateway: true,
             available_models: Vec::new(),
+            llm_providers: HashMap::new(),
             telegram_followup_grace_secs: None,
             skills_home: None,
         }
@@ -735,6 +741,8 @@ pub struct Gateway {
     /// Process-wide gateway default model updated by persistent `/model` switches.
     default_model: Arc<RwLock<Option<String>>>,
     model_writer: Arc<tokio::sync::Mutex<()>>,
+    refreshed_models: RwLock<Option<Vec<ModelPickerOption>>>,
+    model_refresh_lock: tokio::sync::Mutex<()>,
     tool_progress_modes: RwLock<BTreeMap<String, String>>,
     /// Per-session `/busy` input mode overrides (kept separate from `runtime_state`
     /// so turn admission never contends on `runtime_state` locks).

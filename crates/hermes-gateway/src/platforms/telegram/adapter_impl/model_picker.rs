@@ -3,6 +3,7 @@ enum ModelPickerCallbackAction {
     Select { picker_id: u64, index: usize },
     Page { picker_id: u64, page: usize },
     Noop { picker_id: u64 },
+    Refresh { picker_id: u64 },
 }
 
 fn parse_model_picker_callback(data: &str) -> Option<ModelPickerCallbackAction> {
@@ -22,6 +23,7 @@ fn parse_model_picker_callback(data: &str) -> Option<ModelPickerCallbackAction> 
             ModelPickerCallbackAction::Page { picker_id, page }
         }
         "n" => ModelPickerCallbackAction::Noop { picker_id },
+        "r" => ModelPickerCallbackAction::Refresh { picker_id },
         _ => return None,
     };
     if parts.next().is_some() {
@@ -84,6 +86,11 @@ fn render_model_picker_page(
     if total_pages > 1 {
         rows.push(build_model_picker_nav_row(picker_id, page, total_pages));
     }
+    rows.push(vec![InlineKeyboardButton {
+        text: "🔄 刷新列表".to_string(),
+        callback_data: Some(format!("mp:r:{picker_id}")),
+        url: None,
+    }]);
 
     (text, InlineKeyboardMarkup { inline_keyboard: rows })
 }
@@ -266,7 +273,8 @@ impl TelegramAdapter {
         let picker_id = match action {
             ModelPickerCallbackAction::Select { picker_id, .. }
             | ModelPickerCallbackAction::Page { picker_id, .. }
-            | ModelPickerCallbackAction::Noop { picker_id } => picker_id,
+            | ModelPickerCallbackAction::Noop { picker_id }
+            | ModelPickerCallbackAction::Refresh { picker_id } => picker_id,
         };
         let tap_chat = query
             .message
@@ -292,6 +300,10 @@ impl TelegramAdapter {
             }
             ModelPickerCallbackAction::Page { picker_id, page } => {
                 self.handle_model_picker_page(gateway, query, &session, picker_id, page, tap_chat)
+                    .await
+            }
+            ModelPickerCallbackAction::Refresh { picker_id } => {
+                self.handle_model_picker_refresh(gateway, query, &session, picker_id, tap_chat)
                     .await
             }
             ModelPickerCallbackAction::Select { picker_id, index } => {
@@ -342,6 +354,65 @@ impl TelegramAdapter {
             .await?;
         }
         self.answer_callback_query(&query.id, None, false).await?;
+        Ok(true)
+    }
+
+
+    async fn handle_model_picker_refresh(
+        &self,
+        gateway: &crate::Gateway,
+        query: &CallbackQuery,
+        session: &ModelPickerSession,
+        picker_id: u64,
+        tap_chat: i64,
+    ) -> Result<bool, GatewayError> {
+        let incoming = crate::gateway::IncomingMessage {
+            platform: "telegram".to_string(),
+            chat_id: session.chat_id.clone(),
+            user_id: query.from.id.to_string(),
+            text: "/model".to_string(),
+            message_id: query.message.as_ref().map(|m| m.message_id.to_string()),
+            thread_id: session.thread_id.map(|id| id.to_string()),
+            is_dm: tap_chat > 0,
+        };
+        if let Err(reason) = gateway.authorize_model_picker_callback(&incoming).await {
+            let alert = truncate_chars(&reason, 180);
+            self.answer_callback_query(&query.id, Some(&alert), true)
+                .await?;
+            return Ok(true);
+        }
+        let models = gateway
+            .refresh_model_picker_options(&session.session_key)
+            .await;
+        if models.is_empty() {
+            self.answer_callback_query(&query.id, Some("刷新失败，已保留原列表"), true)
+                .await?;
+            return Ok(true);
+        }
+        if let Ok(mut state) = self.model_picker_state.lock() {
+            if let Some(entry) = state.get_mut(&picker_id) {
+                entry.models = models.clone();
+                entry.created_at = Instant::now();
+            }
+        }
+        let (text, keyboard) =
+            render_model_picker_page(picker_id, &models, session.current_model.as_deref(), 0);
+        if let Some(msg) = query.message.as_ref() {
+            self.edit_text_with_keyboard(
+                &session.chat_id,
+                &msg.message_id.to_string(),
+                &text,
+                Some(keyboard),
+                None,
+            )
+            .await?;
+        }
+        self.answer_callback_query(
+            &query.id,
+            Some(&format!("已刷新，共 {} 个模型", models.len())),
+            false,
+        )
+        .await?;
         Ok(true)
     }
 

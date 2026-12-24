@@ -1325,11 +1325,104 @@ impl Gateway {
         single_provider && cur.eq_ignore_ascii_case(&opt.model)
     }
 
-    async fn apply_show_model_picker_command(
+    /// Re-read provider config and live-probe `/models` for discover-enabled
+    /// providers, merging live ids with configured models. Providers that
+    /// fail keep their previously listed models; if nothing usable comes
+    /// back the old list is returned unchanged.
+    pub async fn refresh_model_picker_options(
         &self,
-        incoming: &IncomingMessage,
         session_key: &str,
-    ) -> Result<(), GatewayError> {
+    ) -> Vec<ModelPickerOption> {
+        let _guard = self.model_refresh_lock.lock().await;
+        let previous = self.current_picker_options(session_key).await;
+        let providers = self.reload_llm_providers();
+        if providers.is_empty() {
+            return previous;
+        }
+        let mut options = collect_configured_provider_models(&providers);
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .build()
+            .unwrap_or_default();
+        for (name, cfg) in &providers {
+            if !cfg.discover_models {
+                continue;
+            }
+            let Some(base) = cfg.base_url.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            if !(base.starts_with("https://") || base.starts_with("http://")) {
+                continue;
+            }
+            let url = format!("{}/models", base.trim_end_matches('/'));
+            let mut req = client.get(&url);
+            if let Some(key) = resolve_provider_api_key(cfg) {
+                req = req.bearer_auth(key);
+            }
+            let live = match req.send().await {
+                Ok(resp) if resp.status().is_success() => resp
+                    .json::<serde_json::Value>()
+                    .await
+                    .map(|v| parse_live_model_ids(&v))
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            if live.is_empty() {
+                // Keep this provider's previously listed models.
+                for opt in previous.iter().filter(|o| o.provider.eq_ignore_ascii_case(name)) {
+                    if !options.iter().any(|o| o.spec.eq_ignore_ascii_case(&opt.spec)) {
+                        options.push(opt.clone());
+                    }
+                }
+                continue;
+            }
+            for model in live {
+                let spec = if model.contains(':') {
+                    model.clone()
+                } else {
+                    format!("{name}:{model}")
+                };
+                if !options.iter().any(|o| o.spec.eq_ignore_ascii_case(&spec)) {
+                    options.push(ModelPickerOption {
+                        provider: name.clone(),
+                        model,
+                        spec,
+                        is_current: false,
+                    });
+                }
+            }
+        }
+        if options.is_empty() {
+            return previous;
+        }
+        options.sort_by(|a, b| {
+            (a.provider.to_ascii_lowercase(), a.model.to_ascii_lowercase())
+                .cmp(&(b.provider.to_ascii_lowercase(), b.model.to_ascii_lowercase()))
+        });
+        *self.refreshed_models.write().await = Some(options);
+        self.current_picker_options(session_key).await
+    }
+
+    fn reload_llm_providers(&self) -> HashMap<String, LlmProviderConfig> {
+        if let Some(path) = self
+            .config
+            .model_switch_config_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            if let Ok(cfg) = hermes_config::load_user_config_file(Path::new(path)) {
+                if !cfg.llm_providers.is_empty() {
+                    return cfg.llm_providers;
+                }
+            }
+        }
+        self.config.llm_providers.clone()
+    }
+
+    async fn current_picker_options(&self, session_key: &str) -> Vec<ModelPickerOption> {
         let current_model = self.effective_session_model(session_key).await;
         let current_provider = self
             .runtime_state
@@ -1337,10 +1430,13 @@ impl Gateway {
             .await
             .get(session_key)
             .and_then(|s| s.provider.clone());
-        let mut options = self.config.available_models.clone();
-        let distinct_providers = options
+        let mut options = match &*self.refreshed_models.read().await {
+            Some(models) => models.clone(),
+            None => self.config.available_models.clone(),
+        };
+        let distinct = options
             .iter()
-            .map(|opt| opt.provider.to_ascii_lowercase())
+            .map(|o| o.provider.to_ascii_lowercase())
             .collect::<HashSet<_>>()
             .len();
         for opt in &mut options {
@@ -1348,9 +1444,18 @@ impl Gateway {
                 opt,
                 current_model.as_deref(),
                 current_provider.as_deref(),
-                distinct_providers == 1,
+                distinct == 1,
             );
         }
+        options
+    }
+    async fn apply_show_model_picker_command(
+        &self,
+        incoming: &IncomingMessage,
+        session_key: &str,
+    ) -> Result<(), GatewayError> {
+        let current_model = self.effective_session_model(session_key).await;
+        let options = self.current_picker_options(session_key).await;
 
         let option_count = options.len();
         let fallback_reason = if !options.is_empty() {
@@ -3109,4 +3214,46 @@ mod learn_revision_tests {
         assert!(verify_learn_revision_unambiguous(&rev_a, "abcd123400", &others).is_ok());
         assert!(verify_learn_revision_unambiguous(&rev_a, &rev_a, &others).is_ok());
     }
+}
+
+fn resolve_provider_api_key(cfg: &LlmProviderConfig) -> Option<String> {
+    if let Some(env) = cfg.api_key_env.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(v) = std::env::var(env) {
+            let v = v.trim().to_string();
+            if !v.is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    let raw = cfg.api_key.as_deref()?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some(env) = raw.strip_prefix("${").and_then(|v| v.strip_suffix('}')) {
+        return std::env::var(env.trim())
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+    }
+    Some(raw.to_string())
+}
+
+fn parse_live_model_ids(value: &serde_json::Value) -> Vec<String> {
+    let items = value
+        .get("data")
+        .and_then(|d| d.as_array())
+        .or_else(|| value.as_array());
+    let Some(items) = items else { return Vec::new() };
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .filter_map(|item| {
+            item.get("id")
+                .and_then(|id| id.as_str())
+                .or_else(|| item.as_str())
+        })
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && seen.insert(id.to_ascii_lowercase()))
+        .map(str::to_string)
+        .collect()
 }

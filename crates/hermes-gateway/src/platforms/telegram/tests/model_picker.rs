@@ -365,13 +365,13 @@ async fn telegram_model_picker_pagination_handles_more_than_20_models_and_64_byt
     .await
     .expect("route /model");
 
-    // Verify page 0 has 10 models + nav row and all callback_data <= 64 bytes.
+    // Verify page 0 has 10 models + nav row + refresh row and all callback_data <= 64 bytes.
     let reqs = server.received_requests().await.expect("reqs");
     let send_body: Value = reqs[0].body_json().expect("send json");
     let kb0 = send_body["reply_markup"]["inline_keyboard"]
         .as_array()
         .expect("kb0");
-    assert_eq!(kb0.len(), 11);
+    assert_eq!(kb0.len(), 12);
     for row in kb0 {
         for btn in row.as_array().expect("row") {
             let cb = btn["callback_data"].as_str().expect("cb");
@@ -380,6 +380,8 @@ async fn telegram_model_picker_pagination_handles_more_than_20_models_and_64_byt
     }
     assert_eq!(kb0[10][0]["text"], "1/3");
     assert_eq!(kb0[10][1]["text"], "下一页 ▶");
+    assert_eq!(kb0[11][0]["text"], "🔄 刷新列表");
+    assert_eq!(kb0[11][0]["callback_data"], "mp:r:1");
 
     // Tap Next -> page 1 (2/3)
     let page_q = picker_callback_query("cb-page-1", "mp:p:1:1", Some(42), 42, 88);
