@@ -172,7 +172,10 @@ pub fn build_persisted_message(
     msg.push_str(
         "Use the read_file tool with offset and limit to access specific sections of this output.\n\n",
     );
-    msg.push_str(&format!("Preview (first {} chars):\n", char_count(preview)));
+    msg.push_str(&format!(
+        "Preview ({} chars, head+tail):\n",
+        char_count(preview)
+    ));
     msg.push_str(preview);
     if has_more {
         msg.push_str("\n...");
@@ -213,7 +216,18 @@ pub fn maybe_persist_tool_result(
     }
 
     let file_path = persisted_file_path(tool_use_id);
-    let preview = generate_preview(content, DEFAULT_PREVIEW_SIZE_CHARS);
+    let total = char_count(content);
+    let head = generate_preview(content, DEFAULT_PREVIEW_SIZE_CHARS * 3 / 4);
+    let tail_n = DEFAULT_PREVIEW_SIZE_CHARS / 4;
+    let tail: String = content.chars().skip(total.saturating_sub(tail_n)).collect();
+    let omitted = total.saturating_sub(char_count(&head.content) + tail_n);
+    let preview = Preview {
+        content: format!(
+            "{}\n...[{omitted} characters omitted; full output in file above]...\n{tail}",
+            head.content
+        ),
+        has_more: false,
+    };
     match write_to_local_storage(content, &file_path) {
         Ok(()) => {
             build_persisted_message(&preview.content, preview.has_more, content_size, &file_path)

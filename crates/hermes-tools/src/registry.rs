@@ -458,7 +458,8 @@ impl ToolRegistry {
                     raw_bypassed,
                     rewrite_applied,
                 );
-                let shown = truncate_to_chars(&filtered, max_chars);
+                let _ = max_chars; // lossless: spill layer handles size, never hard-truncate here
+                let shown = filtered.clone();
                 let returned = Self::tool_result(&shown);
                 crate::file_state::delivered(
                     name,
@@ -484,10 +485,7 @@ impl ToolRegistry {
                     raw_bypassed,
                     rewrite_applied,
                 );
-                (
-                    Self::tool_error(&truncate_to_chars(&filtered, max_chars)),
-                    true,
-                )
+                (Self::tool_error(&filtered), true)
             }
         };
         let annotated = maybe_annotate_audit(output, &policy_decision);
@@ -575,7 +573,8 @@ impl ToolRegistry {
                     raw_bypassed,
                     rewrite_applied,
                 );
-                let shown = truncate_to_chars(&filtered, max_chars);
+                let _ = max_chars; // lossless: spill layer handles size, never hard-truncate here
+                let shown = filtered.clone();
                 let returned = Self::tool_result(&shown);
                 crate::file_state::delivered(
                     name,
@@ -601,10 +600,7 @@ impl ToolRegistry {
                     raw_bypassed,
                     rewrite_applied,
                 );
-                (
-                    Self::tool_error(&truncate_to_chars(&filtered, max_chars)),
-                    true,
-                )
+                (Self::tool_error(&filtered), true)
             }
         };
         let annotated = maybe_annotate_audit(output, &policy_decision);
@@ -867,22 +863,6 @@ fn looks_like_json(data: &str) -> bool {
         return false;
     }
     matches!(bytes[i], b'{' | b'[')
-}
-
-fn truncate_to_chars(output: &str, max_chars: usize) -> String {
-    if output.chars().count() <= max_chars {
-        return output.to_string();
-    }
-    let cutoff = output
-        .char_indices()
-        .nth(max_chars)
-        .map(|(idx, _)| idx)
-        .unwrap_or(output.len());
-    format!(
-        "{}\n\n[... truncated {} characters ...]",
-        &output[..cutoff],
-        output.chars().count() - max_chars
-    )
 }
 
 impl Default for ToolRegistry {

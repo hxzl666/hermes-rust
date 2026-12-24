@@ -37,23 +37,78 @@ pub fn enforce_budget(results: &mut [ToolResult], budget: &BudgetConfig, session
     }
 }
 
+fn spill_result(content: &str, tool_call_id: &str, preview_chars: usize) -> String {
+    if content.contains("<persisted-output>") {
+        return content.to_string();
+    }
+    let dir = std::env::var_os("HERMES_TOOL_RESULT_STORAGE_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp/hermes-results"));
+    let stem: String = tool_call_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let stem = stem.trim_matches(['.', '_']);
+    let path = dir.join(format!(
+        "{}.txt",
+        if stem.is_empty() { "tool_result" } else { stem }
+    ));
+    let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, content));
+    if written.is_err() {
+        return format!("{content}\n\n[Full output could not be saved to disk; retained inline.]");
+    }
+    let total = content.chars().count();
+    let head_n = preview_chars * 3 / 4;
+    let tail_n = preview_chars - head_n;
+    let head: String = content.chars().take(head_n).collect();
+    let tail: String = content.chars().skip(total.saturating_sub(tail_n)).collect();
+    let omitted = total.saturating_sub(head_n + tail_n);
+    format!("<persisted-output>\nThis tool result was too large ({total} characters).\nFull output saved to: {}\nUse the read_file tool with offset and limit to access specific sections of this output.\n\nPreview (head {head_n} + tail {tail_n} chars, {omitted} omitted):\n{head}\n...[{omitted} characters omitted; full output in file above]...\n{tail}\n</persisted-output>", path.display())
+}
+
+fn preview_for(max_chars: usize) -> usize {
+    max_chars.saturating_sub(400).min(2_000)
+}
+
 fn cut_to_budget(results: &mut [ToolResult], budget: &BudgetConfig) {
-    // Step 1: Per-result truncation
+    // Lossless: oversized results spill to disk with a head+tail preview
+    // and a path, instead of hard truncation that drops content forever.
     for result in results.iter_mut() {
-        result.content = truncate_result(&result.content, budget.max_result_size_chars);
+        if result.content.chars().count() > budget.max_result_size_chars {
+            result.content = spill_result(
+                &result.content,
+                &result.tool_call_id,
+                preview_for(budget.max_result_size_chars),
+            );
+        }
     }
-
-    // Step 2: Aggregate truncation
-    let total_chars: usize = results.iter().map(|r| r.content.len()).sum();
-    if total_chars <= budget.max_aggregate_chars {
-        return;
-    }
-
-    let ratio = budget.max_aggregate_chars as f64 / total_chars as f64;
-
-    for result in results.iter_mut() {
-        let target_len = ((result.content.len() as f64) * ratio) as usize;
-        result.content = truncate_result(&result.content, target_len.max(200));
+    loop {
+        let total: usize = results.iter().map(|r| r.content.chars().count()).sum();
+        if total <= budget.max_aggregate_chars {
+            return;
+        }
+        let Some((idx, _)) = results
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !r.content.contains("<persisted-output>"))
+            .max_by_key(|(_, r)| r.content.chars().count())
+        else {
+            return;
+        };
+        let share = (budget.max_aggregate_chars / results.len().max(1)).max(500);
+        let before = results[idx].content.clone();
+        let id = results[idx].tool_call_id.clone();
+        results[idx].content = spill_result(&before, &id, preview_for(share));
+        if results[idx].content == before {
+            return;
+        }
     }
 }
 
@@ -105,7 +160,7 @@ mod tests {
                 ("budget-call-b".to_string(), results[1].content.clone()),
             ]
         );
-        assert!(results[1].content.contains("truncated"));
+        assert!(results[1].content.contains("<persisted-output>"));
     }
 
     #[test]
@@ -147,7 +202,7 @@ mod tests {
         };
         enforce_budget(&mut results, &budget, None);
         assert!(results[0].content.starts_with('日'));
-        assert!(results[0].content.contains("truncated"));
+        assert!(results[0].content.contains("<persisted-output>"));
     }
 
     #[test]
@@ -161,7 +216,7 @@ mod tests {
             max_aggregate_chars: 1_000_000,
         };
         enforce_budget(&mut results, &budget, None);
-        assert!(results[0].content.len() <= 350);
+        assert!(results[0].content.contains("<persisted-output>"));
         assert_eq!(results[1].content.len(), 200);
     }
 

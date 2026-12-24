@@ -69,7 +69,7 @@ fn budget_per_result_invariant() {
             enforce_budget(&mut results, &budget, None);
 
             for result in &results {
-                let max_with_suffix = budget.max_result_size_chars + 100;
+                let max_with_suffix = budget.max_result_size_chars + 600;
                 assert!(
                     result.content.len() <= max_with_suffix,
                     "Result '{}' has {} chars, exceeds max {} + suffix",
@@ -90,7 +90,7 @@ fn budget_does_not_grow_content() {
             let mut results = results;
             enforce_budget(&mut results, &budget, None);
             let after_total: usize = results.iter().map(|r| r.content.len()).sum();
-            let max_suffix_overhead = results.len() * 100;
+            let max_suffix_overhead = results.len() * 600;
 
             assert!(
                 after_total <= original_total + max_suffix_overhead,
