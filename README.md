@@ -22,6 +22,27 @@
 
 Reformed Agent is a Rust-first autonomous agent runtime based on Hermes Agent that you run from the command line or through chat platforms. It installs as Rust binaries and needs no Python or Node.js runtime. It aims at functional parity with `NousResearch/hermes-agent` and includes controls for reliability, security and operator oversight. Upstream's source installer, by contrast, adds Python 3.14, Node.js, npm, pnpm, ripgrep and FFmpeg; tools that call another program, such as FFmpeg for video or `npx` for some MCP servers, still need it.
 
+## This fork: hxzl666/hermes-rust (v0.25.4)
+
+Current release: **v0.25.4** — http://github.com/hxzl666/hermes-rust/releases/tag/v0.25.4
+
+Six packages plus `SHA256SUMS`: Linux gnu/musl × `x86_64`/`aarch64`, macOS `arm64`, Windows `x64`.
+The gnu builds need **GLIBC 2.38+**; on older systems (for example glibc 2.35) use the **musl static package**, which has no glibc dependency. Always verify the download against `SHA256SUMS` before installing.
+
+### v0.25.3 / v0.25.4 fixes
+
+- Idle-loop circuit breakers: repeated narration (Jaccard ≥ 0.9) stops the turn, the same tool fingerprint three times in a row stops the turn, and intent-only replies ("let me check…") no longer count as completion.
+- Four P1s: orphan `tool_call`s now receive a blocked tool-result before a circuit break; `finalizers_apply` gating restored; intent detection requires a sentence-initial marker with a word boundary (no substring false positives, e.g. "let me know"); Chinese narration dedup uses CJK character-bigram tokenization.
+- Three operator blockers: secret-filter false blocks (placeholders/short values/keyword discussion pass, true-shaped secrets still blocked); overwrite-unread interception gained an explicit `user_confirmed_full_replacement` authorization path; `rm` refusal now says do-not-retry and offers a reversible trash alternative.
+
+Test evidence: targeted tests 7/7; `hermes-agent` full suite 1492 passed / 80 failed (same 80 baseline failures, zero new); `hermes-tools` 1592 / 16 (same baseline).
+
+### Deployment
+
+Release order: push to GitHub, let Actions cloud-build and publish the release, then download the release package to deploy — do not deploy a locally built artifact. The Sydney production instance runs the v0.25.4 musl package (old binary backed up for rollback, service active, health endpoint 200, Gateway ready; `sessions.db` untouched, `max_turns` preserved).
+
+Not yet verified: Telegram real-device idle-loop / false-completion scenarios; the `aarch64` musl package is cloud-built only and has not run on real hardware.
+
 ## Install
 
 ### Prebuilt binaries

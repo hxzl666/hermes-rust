@@ -24,6 +24,27 @@
 
 Reformed Agent 是基于 Hermes Agent 的 Rust 优先自主代理运行时，可以在命令行中使用，也可以通过聊天平台使用。它以 Rust 二进制文件的形式安装，不需要 Python 或 Node.js 运行时。它以与 `NousResearch/hermes-agent` 实现功能对等为目标，并提供可靠性、安全性和运维监督方面的控制。相比之下，上游的源码安装程序会额外安装 Python 3.14、Node.js、npm、pnpm、ripgrep 和 FFmpeg；不过，调用其他程序的工具（例如用 FFmpeg 处理视频，或某些 MCP 服务器所需的 `npx`）仍然需要对应的程序。
 
+## 本仓状态：hxzl666/hermes-rust（v0.25.4）
+
+当前版本：**v0.25.4** — http://github.com/hxzl666/hermes-rust/releases/tag/v0.25.4
+
+六个包加 `SHA256SUMS`：Linux gnu/musl × `x86_64`/`aarch64`、macOS `arm64`、Windows `x64`。
+gnu 版需要 **GLIBC 2.38+**；旧系统（如 glibc 2.35）请用 **musl 静态包**，无 glibc 依赖。安装前先用 `SHA256SUMS` 校验下载文件。
+
+### v0.25.3 / v0.25.4 修复
+
+- 空转熔断：重复旁白（Jaccard ≥ 0.9）停轮次；同一工具指纹连续 3 次停轮次；只有意图的回复（「我来查一下…」）不再算完成。
+- 4 个 P1：熔断前给孤儿 `tool_call` 补 blocked 工具结果；恢复 `finalizers_apply` 门控；意图判定改句首标记加词界，防子串误判（如 "let me know"）；中文旁白去重改 CJK 字符 bigram 分词。
+- 三处卡点：密钥过滤误拦（占位符/短值/讨论关键词放行，真形密钥仍拦）；覆盖未读拦截加显式授权开关 `user_confirmed_full_replacement`；`rm` 被拒明确说不要重试并给可逆的回收站替代。
+
+测试证据：定向测试 7/7；`hermes-agent` 全量 1492 过 / 80 败（与基线同败、零新增）；`hermes-tools` 1592 / 16 同基线。
+
+### 部署
+
+交付顺序：先推 GitHub、Actions 云构建发布 release、再下载 release 包部署，不本地构建部署。悉尼生产已部署 v0.25.4 musl 包（旧版已备份可回滚，服务 active、健康端点 200、Gateway ready；`sessions.db` 未动、`max_turns` 保留）。
+
+未验：Telegram 真机空转/假完成场景；`aarch64` musl 包仅云构建成功、未实机跑。
+
 ## 为什么用 Rust
 
 - **单个二进制文件**：代理循环、工具、网关、技能和 CLI/TUI 都以 Rust 原生实现，运行时不依赖 Python 或 Node.js。
