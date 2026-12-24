@@ -41,6 +41,221 @@ const STREAM_BOUNDARY_BUDGET: Duration = Duration::from_secs(5);
 const STREAM_TURN_BOUNDARY_BUDGET: Duration = Duration::from_secs(15);
 const STREAM_SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
+fn pending_failure_notice(failed_items: usize) -> String {
+    format!("⚠️ 有 {failed_items} 条过程消息未能送达。")
+}
+
+/// Pending-queue accounting: ambiguous timeouts are treated as delivered
+/// (no failure count, queue continues, deadline extended bounded times);
+/// only confirmed failures stop the queue and count toward the notice.
+#[derive(Default)]
+struct PendingQueueState {
+    failed_items: usize,
+    ambiguous_items: usize,
+    failed_bytes: usize,
+    queue_stopped: bool,
+    deadline_extensions: usize,
+}
+
+impl PendingQueueState {
+    fn on_ambiguous_timeout(&mut self) -> bool {
+        self.ambiguous_items += 1;
+        if self.deadline_extensions < 6 {
+            self.deadline_extensions += 1;
+            true
+        } else {
+            false
+        }
+    }
+    fn on_confirmed_failure(&mut self, bytes: usize) {
+        self.failed_items += 1;
+        self.failed_bytes += bytes;
+        self.queue_stopped = true;
+    }
+    fn skip_remaining(&mut self) {
+        self.failed_items += 1;
+    }
+}
+
+
+/// Deliver the degraded pending queue in order. Ambiguous timeouts are
+/// treated as delivered and the queue continues; confirmed failures stop
+/// it. Extracted for regression tests with a fake sender.
+async fn deliver_pending_queue<F, Fut>(
+    pending_delivery: &[PendingDelivery],
+    max_message_length: usize,
+    send_timeout: Duration,
+    mut sender: F,
+) -> PendingQueueState
+where
+    F: FnMut(String, Option<ParseMode>) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+// Budget scales with queue length so a long degraded queue (e.g. 72
+// items) is not cut off by a fixed 5s deadline.
+let pending_budget = STREAM_BOUNDARY_BUDGET
+    + Duration::from_secs((pending_delivery.len() as u64 * 2).min(235));
+let mut pending_deadline = tokio::time::Instant::now() + pending_budget;
+let mut pending_state = PendingQueueState::default();
+for item in pending_delivery {
+    if pending_state.queue_stopped {
+        pending_state.skip_remaining();
+        continue;
+    }
+    let pieces: Vec<(String, Option<ParseMode>)> = match item {
+        PendingDelivery::Text(text) => crate::stream::split_utf16_chunks(
+            text,
+            max_message_length,
+        )
+        .into_iter()
+        .map(|chunk| (chunk, None))
+        .collect(),
+        PendingDelivery::Tool(text, parse_mode) => {
+            let chunks = crate::stream::split_utf16_chunks(
+                text,
+                max_message_length,
+            );
+            // Split pieces may cut markup entities: send plain.
+            let mode = if chunks.len() > 1 {
+                None
+            } else {
+                parse_mode.clone()
+            };
+            chunks.into_iter().map(|chunk| (chunk, mode.clone())).collect()
+        }
+    };
+    for (text_owned, parse_mode) in &pieces {
+        let text = text_owned.as_str();
+        if text.trim().is_empty() {
+            continue;
+        }
+        let mut delivered = false;
+        for _attempt in 0..2 {
+            let budget = pending_deadline
+                .saturating_duration_since(tokio::time::Instant::now())
+                .min(send_timeout);
+            if budget.is_zero() {
+                // Deadline (nearly) exhausted before attempting: never
+                // launch a zero-duration send (would be misread
+                // as ambiguous); delivered stays false and the
+                // item counts as confirmed undelivered below.
+                break;
+            }
+            match tokio::time::timeout(budget, sender(text.to_string(), parse_mode.clone())).await
+            {
+                Ok(Ok(())) => {
+                    delivered = true;
+                    break;
+                }
+                Ok(Err(err)) => {
+                    warn!(error = %err, "Pending delivery attempt failed")
+                }
+                Err(_) => {
+                    // Ambiguous: may have delivered; do not retry
+                    // (duplicate) and do not warn the user or stop
+                    // the queue (later items keep their order).
+                    warn!("Pending delivery timed out; treating as delivered to avoid duplicate");
+                    delivered = true;
+                    // break exits only this item's attempt loop;
+                    // the outer pending queue continues in order.
+                    // Ambiguous timeout must not eat the whole
+                    // queue budget: extend so remaining items
+                    // still get attempted (bounded extensions).
+                    if pending_state.on_ambiguous_timeout() {
+                        pending_deadline += send_timeout;
+                    }
+                    break;
+                }
+            }
+        }
+        if !delivered {
+            pending_state.on_confirmed_failure(text.len());
+            break;
+        }
+        if pending_state.queue_stopped {
+            break;
+        }
+    }
+}
+    pending_state
+}
+
+#[cfg(test)]
+mod pending_notice_tests {
+    #[test]
+    fn ambiguous_timeout_continues_queue_without_failure() {
+        let mut s = super::PendingQueueState::default();
+        for _ in 0..72 {
+            assert!(s.on_ambiguous_timeout() || s.deadline_extensions == 6);
+            assert!(!s.queue_stopped);
+        }
+        assert_eq!(s.failed_items, 0);
+        assert_eq!(s.ambiguous_items, 72);
+        assert_eq!(s.deadline_extensions, 6);
+    }
+
+    #[test]
+    fn confirmed_failure_stops_queue_and_counts() {
+        let mut s = super::PendingQueueState::default();
+        s.on_confirmed_failure(10);
+        assert!(s.queue_stopped);
+        s.skip_remaining();
+        assert_eq!(s.failed_items, 2);
+    }
+
+    #[tokio::test]
+    async fn pending_queue_continues_after_ambiguous_timeout() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let items: Vec<super::PendingDelivery> = (0..72)
+            .map(|i| super::PendingDelivery::Text(format!("item-{i}")))
+            .collect();
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let calls2 = calls.clone();
+        let state = super::deliver_pending_queue(
+            &items,
+            4096,
+            std::time::Duration::from_millis(50),
+            move |_text, _pm| {
+                let n = calls2.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n == 0 {
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    }
+                    Ok::<(), String>(())
+                }
+            },
+        )
+        .await;
+        assert_eq!(state.failed_items, 0);
+        assert_eq!(state.ambiguous_items, 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 72);
+    }
+
+    #[tokio::test]
+    async fn pending_queue_confirmed_failure_stops_and_counts() {
+        let items: Vec<super::PendingDelivery> = (0..5)
+            .map(|i| super::PendingDelivery::Text(format!("item-{i}")))
+            .collect();
+        let state = super::deliver_pending_queue(
+            &items,
+            4096,
+            std::time::Duration::from_millis(50),
+            |_text, _pm| async { Err::<(), String>("boom".to_string()) },
+        )
+        .await;
+        assert_eq!(state.failed_items, 5);
+        assert_eq!(state.ambiguous_items, 0);
+    }
+
+    #[test]
+    fn notice_reports_confirmed_failure_count() {
+        assert_eq!(
+            super::pending_failure_notice(2),
+            "⚠️ 有 2 条过程消息未能送达。"
+        );
+    }
+}
+
 
 /// Final text to deliver after frozen segments. The gateway handler returns
 /// only the last assistant reply, while deltas carry every narration segment
@@ -388,7 +603,7 @@ impl Gateway {
         }
         let mut undelivered = String::new();
         let mut rest_start = 0usize;
-        let mut send_failed = false;
+        let mut retain_suffix = false;
         if let Some(msg_id) = anchor {
             if consumer.visible_prefix() == segment {
                 // Whole segment already visible: no chunk is resent.
@@ -431,7 +646,7 @@ impl Gateway {
                                 on_delivered(&visible);
                                 undelivered.push_str(&chunks[0][visible.len()..]);
                                 rest_start = 1;
-                                send_failed = true;
+                                retain_suffix = true;
                             } else {
                                 // Visible text cannot be matched to chunk 0:
                                 // retain it and the suffix for final delivery
@@ -440,7 +655,7 @@ impl Gateway {
                                 let lcp = longest_common_prefix_len(&visible, &chunks[0]);
                                 undelivered.push_str(&chunks[0][lcp..]);
                                 rest_start = 1;
-                                send_failed = true;
+                                retain_suffix = true;
                             }
                         }
                     }
@@ -476,10 +691,13 @@ impl Gateway {
                                 // already be visible.
                                 delivered.push_str(&chunks[0]);
                                 on_delivered(&chunks[0]);
-                                undelivered
-                                    .push_str("\n⚠️ 一段过程消息可能未完整送达。");
                                 rest_start = 1;
-                                send_failed = true;
+                                // Not a user-warning failure: suffix is
+                                // retained in undelivered for final
+                                // redelivery (order protection only);
+                                // warning fires only if redelivery
+                                // confirm-fails in the pending queue.
+                                retain_suffix = true;
                             } else {
                                 // Visible text cannot be matched to chunk 0:
                                 // retain it and the suffix for final delivery
@@ -488,7 +706,7 @@ impl Gateway {
                                 let lcp = longest_common_prefix_len(&visible, &chunks[0]);
                                 undelivered.push_str(&chunks[0][lcp..]);
                                 rest_start = 1;
-                                send_failed = true;
+                                retain_suffix = true;
                             }
                         }
                         }
@@ -497,7 +715,7 @@ impl Gateway {
             }
         }
         for chunk in &chunks[rest_start..] {
-            if send_failed {
+            if retain_suffix {
                 // Keep visible order: once a chunk fails, the whole suffix
                 // is retained for final redelivery instead of leapfrogging.
                 undelivered.push_str(chunk);
@@ -511,7 +729,7 @@ impl Gateway {
             let budget = remaining().min(STREAM_SEND_TIMEOUT);
             if budget.is_zero() {
                 undelivered.push_str(chunk);
-                send_failed = true;
+                retain_suffix = true;
                 continue;
             }
             match tokio::time::timeout(
@@ -532,7 +750,7 @@ impl Gateway {
                 Ok(Err(err)) => {
                     warn!(chat_id = chat_id, error = %err, "Segment freeze send failed");
                     undelivered.push_str(chunk);
-                    send_failed = true;
+                    retain_suffix = true;
                 }
                 Err(_) => {
                     // Ambiguous: platform may have delivered it. At-most-once
@@ -540,15 +758,16 @@ impl Gateway {
                     warn!(chat_id = chat_id, "Segment freeze send timed out; treating as delivered to avoid duplicate");
                     delivered.push_str(chunk);
                     on_delivered(chunk);
-                    undelivered.push_str("\n⚠️ 一段过程消息可能未完整送达。");
-                    send_failed = true;
+                    // Ambiguous timeout treated as delivered: log only,
+                    // no user warning. Retain suffix for final redelivery
+                    // so a late-arriving chunk cannot be leapfrogged.
+                    retain_suffix = true;
                 }
             }
         }
         consumer.reset_segment();
-        if consumer.take_ambiguous_notice() {
-            undelivered.push_str("\n⚠️ 一段过程消息可能未完整送达。");
-        }
+        // Ambiguous preview treated as delivered: no user warning.
+        let _ = consumer.take_ambiguous_notice();
         (delivered, undelivered)
     }
 
@@ -1351,93 +1570,37 @@ impl Gateway {
         // per-item/total; each piece gets one retry, and a still-failing
         // piece stops the queue (nothing leapfrogs it) with a visible
         // degradation notice before the tail.
-        let pending_deadline = tokio::time::Instant::now() + STREAM_BOUNDARY_BUDGET;
-        let mut failed_items = 0usize;
-        let mut failed_bytes = 0usize;
-        let mut queue_stopped = false;
-        for item in &pending_delivery {
-            if queue_stopped {
-                failed_items += 1;
-                continue;
-            }
-            let pieces: Vec<(String, Option<ParseMode>)> = match item {
-                PendingDelivery::Text(text) => crate::stream::split_utf16_chunks(
-                    text,
-                    self.config.streaming.max_message_length,
-                )
-                .into_iter()
-                .map(|chunk| (chunk, None))
-                .collect(),
-                PendingDelivery::Tool(text, parse_mode) => {
-                    let chunks = crate::stream::split_utf16_chunks(
-                        text,
-                        self.config.streaming.max_message_length,
-                    );
-                    // Split pieces may cut markup entities: send plain.
-                    let mode = if chunks.len() > 1 {
-                        None
-                    } else {
-                        parse_mode.clone()
-                    };
-                    chunks.into_iter().map(|chunk| (chunk, mode.clone())).collect()
-                }
-            };
-            for (text_owned, parse_mode) in &pieces {
-                let text = text_owned.as_str();
-                if text.trim().is_empty() {
-                    continue;
-                }
-                let mut delivered = false;
-                for _attempt in 0..2 {
-                    let budget = pending_deadline
-                        .saturating_duration_since(tokio::time::Instant::now())
-                        .min(STREAM_SEND_TIMEOUT);
-                    if budget.is_zero() {
-                        break;
-                    }
-                    match tokio::time::timeout(
-                        budget,
-                        self.send_notify_message_threaded(
-                            &incoming.platform,
-                            &incoming.chat_id,
-                            text,
-                            parse_mode.clone(),
-                            reply_thread_id.as_deref(),
-                        ),
+        let mut pending_state = deliver_pending_queue(
+            &pending_delivery,
+            self.config.streaming.max_message_length,
+            STREAM_SEND_TIMEOUT,
+            |text, parse_mode| {
+                let platform = incoming.platform.clone();
+                let chat_id = incoming.chat_id.clone();
+                let thread_id = reply_thread_id.clone();
+                async move {
+                    self.send_notify_message_threaded(
+                        &platform,
+                        &chat_id,
+                        &text,
+                        parse_mode,
+                        thread_id.as_deref(),
                     )
                     .await
-                    {
-                        Ok(Ok(())) => {
-                            delivered = true;
-                            break;
-                        }
-                        Ok(Err(err)) => {
-                            warn!(chat_id = %incoming.chat_id, error = %err, "Pending delivery attempt failed")
-                        }
-                        Err(_) => {
-                            // Ambiguous: may have delivered; do not retry.
-                            warn!(chat_id = %incoming.chat_id, "Pending delivery timed out; treating as delivered to avoid duplicate");
-                            delivered = true;
-                            failed_items += 1;
-                            queue_stopped = true;
-                            break;
-                        }
-                    }
+                    .map_err(|e| e.to_string())
                 }
-                if !delivered {
-                    failed_items += 1;
-                    failed_bytes += text.len();
-                    queue_stopped = true;
-                    break;
-                }
-                if queue_stopped {
-                    break;
-                }
-            }
+            },
+        )
+        .await;
+        if consumer.take_ambiguous_notice() {
+            pending_state.ambiguous_items += 1;
         }
-        if failed_items > 0 || consumer.take_ambiguous_notice() {
-            warn!(chat_id = %incoming.chat_id, failed_items, failed_bytes, "Pending delivery incomplete; notifying user");
-            let notice = "⚠️ 有过程消息未能完整送达。".to_string();
+        if pending_state.ambiguous_items > 0 {
+            warn!(chat_id = %incoming.chat_id, ambiguous_items = pending_state.ambiguous_items, "Ambiguous deliveries treated as delivered; not warning user");
+        }
+        if pending_state.failed_items > 0 {
+            warn!(chat_id = %incoming.chat_id, failed_items = pending_state.failed_items, failed_bytes = pending_state.failed_bytes, "Pending delivery incomplete; notifying user");
+            let notice = pending_failure_notice(pending_state.failed_items);
             let _ = tokio::time::timeout(
                 STREAM_SEND_TIMEOUT,
                 self.send_notify_message_threaded(

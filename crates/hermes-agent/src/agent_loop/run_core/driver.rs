@@ -83,6 +83,8 @@ impl AgentLoop {
         if tool_calls.is_empty() {
             state.last_tool_call_fingerprint = None;
             state.repeated_tool_call_count = 0;
+            state.repeated_tool_call_last_result = None;
+            state.repeated_tool_call_total = 0;
             return self
                 .handle_no_tool_calls_turn(state, mode, &assistant_msg, history_includes_tool)
                 .await
@@ -93,14 +95,14 @@ impl AgentLoop {
                 for call in pending_calls {
                     state.ctx.add_message(Message::tool_result(
                         &call.id,
-                        "blocked: repeated identical tool call",
+                        "已拦截：重复的相同工具调用",
                     ));
                 }
             }
             return Some(Ok(self.finish_incomplete(
                 state,
                 mode,
-                "Stopped because the same tool call was requested three times consecutively without progress.",
+                "已停止：同一工具调用反复请求且无有效进展，判定空转。发「继续」可接着做。",
             ).await));
         }
         state.no_progress_narration = None;

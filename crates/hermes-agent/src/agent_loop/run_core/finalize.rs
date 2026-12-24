@@ -120,18 +120,280 @@ fn chinese_narration_uses_character_bigrams_for_similarity() {
     assert!(token_jaccard(&near_a, &different) < 0.2);
 }
 
+/// Normalize a tool result for progress comparison: strip clock/date
+/// fragments and hex/UUID ids (noise), keep substantive numbers such as
+/// byte counters.
+fn normalize_result_for_progress(content: &str) -> String {
+    // Strip whole UUIDs (8-4-4-4-12 hex) before segment scanning.
+    let mut cleaned = String::with_capacity(content.len());
+    {
+        let bytes: Vec<char> = content.chars().collect();
+        let mut i = 0;
+        while i < bytes.len() {
+            let is_uuid = i + 36 <= bytes.len()
+                && [8usize, 13, 18, 23].iter().all(|&o| bytes[i + o] == '-')
+                && bytes[i..i + 36]
+                    .iter()
+                    .enumerate()
+                    .all(|(o, c)| [8usize, 13, 18, 23].contains(&o) || c.is_ascii_hexdigit());
+            if is_uuid {
+                i += 36;
+            } else {
+                cleaned.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    let content = cleaned.as_str();
+    let chars: Vec<char> = content.chars().collect();
+    let mut out = String::with_capacity(content.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_ascii_alphanumeric() {
+            let start = i;
+            while i < chars.len() && chars[i].is_ascii_alphanumeric() {
+                i += 1;
+            }
+            let run: String = chars[start..i].iter().collect();
+            let prev = if start > 0 { Some(chars[start - 1]) } else { None };
+            let next = chars.get(i).copied();
+            let all_digit = run.chars().all(|c| c.is_ascii_digit());
+            // Clock segment only inside an actual hh:mm[:ss] shape
+            // (digit before/after the colon), so "pending:12" counts.
+            let digit_at = |idx: isize| {
+                idx >= 0 && chars.get(idx as usize).is_some_and(|c| c.is_ascii_digit())
+            };
+            // Clock only as hh:mm[:ss] (two digits both sides of colon);
+            // date only inside YYYY-MM-DD. Scores/ranges keep counting.
+            let two_digit_at = |idx: isize| {
+                digit_at(idx) && digit_at(idx + 1)
+            };
+            let clock_or_date = all_digit
+                && ((run.len() == 2
+                    && ((prev == Some(':') && two_digit_at(start as isize - 3))
+                        || (next == Some(':') && two_digit_at(i as isize + 1))
+                        || (prev == Some('-')
+                            && start >= 7
+                            && start >= 8
+                            && chars[start - 8..start - 4]
+                                .iter()
+                                .all(|c| c.is_ascii_digit())
+                            && chars[start - 4] == '-')
+                        || (next == Some('-')
+                            && chars.get(i + 1).is_some_and(|c| c.is_ascii_digit())
+                            && chars.get(i + 2).is_some_and(|c| c.is_ascii_digit())
+                            && chars.get(i + 3) == Some(&'-'))))
+                    || (run.len() == 4 && run.starts_with("20")
+                        && (prev == Some('-') || next == Some('-')))
+                    // 13-digit epoch milliseconds / 10-digit epoch sec
+                    || (run.len() == 13 && run.starts_with("1")
+                        && {
+                            let lo = start.saturating_sub(18);
+                            let ctx: String = chars[lo..start].iter().filter(|c| **c != '"' && **c != ' ').collect();
+                            ctx.contains("ts=") || ctx.contains("ts:")
+                                || ctx.contains("time=") || ctx.contains("time:")
+                                || ctx.contains("epoch=") || ctx.contains("epoch:") || ctx.contains("timestamp:") || ctx.contains("timestamp=") || ctx.contains("updated_at:") || ctx.contains("updated_at=") || ctx.contains("created_at:") || ctx.contains("created_at=")
+                        })
+                    || (run.len() == 10
+                        && (run.starts_with("17") || run.starts_with("18")
+                            || run.starts_with("19") || run.starts_with("20"))
+                        && {
+                            let lo = start.saturating_sub(18);
+                            let ctx: String = chars[lo..start].iter().filter(|c| **c != '"' && **c != ' ').collect();
+                            ctx.contains("ts=") || ctx.contains("ts:")
+                                || ctx.contains("time=") || ctx.contains("time:")
+                                || ctx.contains("epoch=") || ctx.contains("epoch:") || ctx.contains("timestamp:") || ctx.contains("timestamp=") || ctx.contains("updated_at:") || ctx.contains("updated_at=") || ctx.contains("created_at:") || ctx.contains("created_at=")
+                        })
+                    // fractional seconds after hh:mm:ss.
+                    || (prev == Some('.')
+                        && digit_at(start as isize - 2)
+                        && (start >= 4 && chars[start - 4..start].contains(&':'))));
+            let hex_id = run.len() >= 8
+                && run.chars().all(|c| c.is_ascii_hexdigit())
+                && run.chars().any(|c| c.is_ascii_alphabetic())
+                && run.chars().any(|c| c.is_ascii_digit());
+            // Elapsed-timer noise only in explicit timer context
+            // ("elapsed 12s"), never size units like "512m".
+            let timer = ((run.ends_with("ms")
+                && run.len() >= 3
+                && run[..run.len() - 2].chars().all(|c| c.is_ascii_digit()))
+                || (run.ends_with('s')
+                    && run.len() >= 2
+                    && run[..run.len() - 1].chars().all(|c| c.is_ascii_digit())))
+                && {
+                    let lo = start.saturating_sub(12);
+                    let ctx: String = chars[lo..start].iter().filter(|c| **c != '"' && **c != ' ').collect();
+                    ctx.contains("elapsed") || ctx.contains("took")
+                        || ctx.contains("用时") || ctx.contains("耗时")
+                };
+            let fractional_z = prev == Some('.')
+                && run.ends_with('Z')
+                && run[..run.len() - 1].chars().all(|c| c.is_ascii_digit());
+            let iso_t = fractional_z || run.contains('T')
+                && run.chars().next().is_some_and(|c| c.is_ascii_digit())
+                && run.chars().last().is_some_and(|c| c.is_ascii_digit());
+            if !clock_or_date && !hex_id && !iso_t && !timer {
+                out.push_str(&run);
+            }
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+#[test]
+fn progress_normalization_strips_clock_and_ids_keeps_counters() {
+    assert_eq!(
+        normalize_result_for_progress("running 12:03:45 elapsed 12s"),
+        normalize_result_for_progress("running 12:04:01 elapsed 45s")
+    );
+    assert_ne!(
+        normalize_result_for_progress("downloaded 1650000000 bytes"),
+        normalize_result_for_progress("downloaded 1660000000 bytes")
+    );
+    assert_eq!(
+        normalize_result_for_progress("at 2026-05-01T12:00:00.123Z running"),
+        normalize_result_for_progress("at 2026-05-01T12:00:05.456Z running")
+    );
+    assert_ne!(
+        normalize_result_for_progress("downloaded 1750000000 bytes"),
+        normalize_result_for_progress("downloaded 1760000000 bytes")
+    );
+    assert_ne!(
+        normalize_result_for_progress("job-12 running"),
+        normalize_result_for_progress("job-13 running")
+    );
+    assert_ne!(
+        normalize_result_for_progress("downloaded 1750000000000 bytes"),
+        normalize_result_for_progress("downloaded 1760000000000 bytes")
+    );
+    assert_ne!(
+        normalize_result_for_progress("bytes=1750000000000"),
+        normalize_result_for_progress("bytes=1760000000000")
+    );
+    assert_ne!(
+        normalize_result_for_progress("downloaded 512m/1024m"),
+        normalize_result_for_progress("downloaded 768m/1024m")
+    );
+    assert_eq!(
+        normalize_result_for_progress("id 550e8400-e29b-41d4-a716-446655440000 running"),
+        normalize_result_for_progress("id 550e8400-e29b-41d4-a716-446655440001 running")
+    );
+    assert_eq!(
+        normalize_result_for_progress("{\"timestamp\": 1766592000123} running"),
+        normalize_result_for_progress("{\"timestamp\": 1766592000456} running")
+    );
+    assert_eq!(
+        normalize_result_for_progress("{\"ts\":1766592000123} running"),
+        normalize_result_for_progress("{\"ts\":1766592000456} running")
+    );
+    assert_eq!(
+        normalize_result_for_progress("took 123ms failed"),
+        normalize_result_for_progress("took 456ms failed")
+    );
+    assert_eq!(
+        normalize_result_for_progress("{\"updated_at\":1766592000123} x"),
+        normalize_result_for_progress("{\"updated_at\":1766592000456} x")
+    );
+    assert_ne!(
+        normalize_result_for_progress("比分 2:10"),
+        normalize_result_for_progress("比分 2:11")
+    );
+    assert_ne!(
+        normalize_result_for_progress("pages 10-12"),
+        normalize_result_for_progress("pages 10-13")
+    );
+    assert_ne!(
+        normalize_result_for_progress("pending:12"),
+        normalize_result_for_progress("pending:13")
+    );
+    assert_eq!(
+        normalize_result_for_progress("ts=1766592000123 running"),
+        normalize_result_for_progress("ts=1766592000456 running")
+    );
+    assert_ne!(
+        normalize_result_for_progress("达拉斯已完成，德国进行中"),
+        normalize_result_for_progress("达拉斯已完成，德国已完成")
+    );
+}
+
 impl AgentLoop {
     fn repeated_tool_call_limit_reached(state: &mut RunLoopState, tool_calls: &[ToolCall]) -> bool {
         let Some(fingerprint) = normalized_tool_fingerprint(tool_calls) else {
             return false;
         };
-        if state.last_tool_call_fingerprint.as_deref() == Some(&fingerprint) {
-            state.repeated_tool_call_count = state.repeated_tool_call_count.saturating_add(1);
+        // Latest tool result: if it changed since the previous identical
+        // call, the repeat is polling with progress, not an idle loop.
+        // Join the whole trailing batch of tool results so a changing
+        // sibling call cannot mask an unchanged repeated call.
+        let batch_result: Option<String> = {
+            let msgs = state.ctx.get_messages();
+            let mut parts: Vec<&str> = Vec::new();
+            for m in msgs.iter().rev() {
+                if parts.len() >= tool_calls.len().max(1) {
+                    break;
+                }
+                if m.role == MessageRole::Tool {
+                    if let Some(c) = m.content.as_deref() {
+                        parts.push(c);
+                    }
+                } else if !parts.is_empty() {
+                    break;
+                }
+            }
+            if parts.is_empty() {
+                None
+            } else {
+                parts.reverse();
+                Some(parts.join("\n"))
+            }
+        };
+        let latest_result = batch_result.as_deref().map(|content| {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                normalize_result_for_progress(content).hash(&mut hasher);
+                hasher.finish()
+            });
+        let matched = state.last_tool_call_fingerprint.as_deref() == Some(&fingerprint);
+        if matched {
+            state.repeated_tool_call_total =
+                state.repeated_tool_call_total.saturating_add(1);
+            let progressed = matches!(
+                (state.repeated_tool_call_last_result, latest_result),
+                (Some(prev), Some(now)) if prev != now
+            );
+            if progressed {
+                state.repeated_tool_call_count = 1;
+            } else {
+                state.repeated_tool_call_count =
+                    state.repeated_tool_call_count.saturating_add(1);
+            }
         } else {
             state.last_tool_call_fingerprint = Some(fingerprint);
             state.repeated_tool_call_count = 1;
+            state.repeated_tool_call_last_result = None;
+            state.repeated_tool_call_total = 1;
         }
-        state.repeated_tool_call_count >= 3
+        if matched && latest_result.is_some() {
+            state.repeated_tool_call_last_result = latest_result;
+        }
+        // Explicit waiting (sleep) is legitimate polling: higher budget.
+        let limit = if state
+            .last_tool_call_fingerprint
+            .as_deref()
+            .is_some_and(|f| f.contains("\"sleep ") || f.contains("&&sleep") || f.contains("&& sleep") || f.contains(";sleep") || f.contains("; sleep") || f.contains("|sleep") || f.contains("| sleep"))
+        {
+            20
+        } else {
+            5
+        };
+        // Absolute cap: even with changing results, endless identical
+        // calls (incl. alternating pseudo-progress) eventually melt.
+        let total_limit = if limit == 20 { 60 } else { 30 };
+        state.repeated_tool_call_count >= limit
+            || state.repeated_tool_call_total >= total_limit
     }
 
     /// Handles a turn whose assistant response has no tool calls.
@@ -156,7 +418,7 @@ impl AgentLoop {
                 self.finish_incomplete(
                     state,
                     mode,
-                    "The requested action was not completed after two execution retries.",
+                    "已停止：重试两次后仍未完成所请求的操作。发「继续」可接着做。",
                 )
                 .await,
             );
@@ -176,7 +438,7 @@ impl AgentLoop {
                     self.finish_incomplete(
                         state,
                         mode,
-                        "The requested action was not completed after two execution retries.",
+                        "已停止：重试两次后仍未完成所请求的操作。发「继续」可接着做。",
                     )
                     .await,
                 );
@@ -216,7 +478,7 @@ impl AgentLoop {
                     return Some(self.finish_incomplete(
                         state,
                         mode,
-                        "Stopped because the assistant repeated the same narration without making tool progress.",
+                        "已停止：重复相同说明且没有工具进展。发「继续」可接着做。",
                     ).await);
                 }
             }

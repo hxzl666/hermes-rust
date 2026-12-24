@@ -149,6 +149,15 @@ fn make_agent(
             ToolSchema::new("echo_tool", "Echo input", JsonSchema::new("object")),
             Arc::new(|args| Ok(format!("echo:{}", args))),
         );
+        let poll_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        registry.register(
+            "poll_tool",
+            ToolSchema::new("poll_tool", "Poll status", JsonSchema::new("object")),
+            Arc::new(move |_args| {
+                let n = poll_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(format!("status:{n}"))
+            }),
+        );
     }
     let tmp = tempfile::tempdir().expect("tempdir");
     let config = AgentConfig {
@@ -185,14 +194,20 @@ async fn duplicate_narration_breaker_allows_one_correction_then_stops_incomplete
         .last()
         .and_then(|m| m.content.as_deref())
         .unwrap()
-        .contains("repeated the same narration"));
+        .contains("重复相同说明"));
 }
 
 #[tokio::test]
-async fn same_tool_fingerprint_three_times_stops_before_third_execution() {
+async fn same_tool_fingerprint_five_times_stops_before_fifth_execution() {
     let call = || tool_call_response("different-id", "echo_tool", r#"{ "x" : 1 }"#);
     let (agent, _home) = make_agent(
-        Arc::new(ScriptedDualProvider::new(vec![call(), call(), call()])),
+        Arc::new(ScriptedDualProvider::new(vec![
+            call(),
+            call(),
+            call(),
+            call(),
+            call(),
+        ])),
         true,
     );
     let result = agent
@@ -200,20 +215,20 @@ async fn same_tool_fingerprint_three_times_stops_before_third_execution() {
         .await
         .expect("agent run");
     assert!(!result.finished_naturally);
-    assert_eq!(result.total_turns, 3);
+    assert_eq!(result.total_turns, 5);
     assert!(result
         .messages
         .last()
         .and_then(|m| m.content.as_deref())
         .unwrap()
-        .contains("same tool call was requested three times"));
+        .contains("同一工具调用反复请求且无有效进展"));
     assert_eq!(
         result
             .messages
             .iter()
             .filter(|m| m.role == MessageRole::Tool)
             .count(),
-        3
+        5
     );
     let calls: Vec<&str> = result
         .messages
@@ -237,12 +252,62 @@ async fn same_tool_fingerprint_three_times_stops_before_third_execution() {
         "tool call id missing response"
     );
     assert_eq!(results.last(), Some(&"different-id"));
+    assert!(result
+        .messages
+        .iter()
+        .any(|message| message.content.as_deref() == Some("已拦截：重复的相同工具调用")));
+}
+
+#[tokio::test]
+async fn same_tool_polling_with_changing_result_is_not_stopped() {
+    let call = || tool_call_response("poll-id", "poll_tool", r#"{ "x" : 1 }"#);
+    let (agent, _home) = make_agent(
+        Arc::new(ScriptedDualProvider::new(vec![
+            call(),
+            call(),
+            call(),
+            call(),
+            call(),
+            call(),
+            call(),
+            text_response("全部完成", 1, 1),
+        ])),
+        true,
+    );
+    let result = agent
+        .run(vec![Message::user("poll the status")], None)
+        .await
+        .expect("agent run");
     assert!(
-        result
-            .messages
-            .iter()
-            .any(|message| message.content.as_deref()
-                == Some("blocked: repeated identical tool call"))
+        result.finished_naturally,
+        "polling with progress must not melt: {:?}",
+        result.messages.last()
+    );
+}
+
+#[tokio::test]
+async fn sleep_polling_same_result_not_stopped_at_five() {
+    let call = || tool_call_response("sleep-id", "echo_tool", r#"{"command":"sleep 1"}"#);
+    let (agent, _home) = make_agent(
+        Arc::new(ScriptedDualProvider::new(vec![
+            call(),
+            call(),
+            call(),
+            call(),
+            call(),
+            call(),
+            call(),
+            text_response("全部完成", 1, 1),
+        ])),
+        true,
+    );
+    let result = agent
+        .run(vec![Message::user("wait")], None)
+        .await
+        .expect("agent run");
+    assert!(
+        result.finished_naturally,
+        "sleep polling must get higher budget"
     );
 }
 
@@ -273,7 +338,7 @@ async fn intent_only_turn_retries_twice_then_returns_incomplete() {
         .last()
         .and_then(|m| m.content.as_deref())
         .unwrap()
-        .contains("not completed after two execution retries"));
+        .contains("重试两次后仍未完成"));
 }
 
 #[tokio::test]
