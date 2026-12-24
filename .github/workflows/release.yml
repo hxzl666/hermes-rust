@@ -20,6 +20,10 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: windows-2022
@@ -32,10 +36,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Build
         shell: bash
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           cargo build --release -p hermes-cli --features legacy-cli --target ${{ matrix.target }}
+          if echo "${{ matrix.target }}" | grep -q musl; then
+            file "target/${{ matrix.target }}/release/hermes" "target/${{ matrix.target }}/release/reformed"
+            if readelf -d "target/${{ matrix.target }}/release/hermes" 2>/dev/null | grep -q NEEDED; then
+              echo "musl binary has dynamic dependencies" >&2; exit 1
+            fi
+          fi
       - name: Package
         shell: bash
         run: |
