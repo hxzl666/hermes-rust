@@ -170,7 +170,7 @@ impl SessionPersistence {
             "INSERT INTO sessions (id, model, platform, created_at, updated_at, title, message_count,
                                    system_prompt, parent_session_id, model_config, end_reason, ended_at)
              SELECT ?1, model, platform, created_at, ?2, title, ?3,
-                    system_prompt, parent_session_id, model_config, 'compression', ?2
+                    NULL, parent_session_id, model_config, 'compression', ?2
              FROM sessions WHERE id = ?4",
             rusqlite::params![parent_id, now, transcript.len() as i64, session_id],
         )
@@ -696,6 +696,25 @@ impl SessionPersistence {
     }
 
     /// Insert active messages, each with the time it was recorded.
+
+/// Redact credential-looking values before persisting messages.
+fn redact_secrets(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let lower = line.to_ascii_lowercase();
+        let hit = ["password", "passwd", "secret", "token", "api_key", "apikey", "sshpass", "private_key", "authorization:"]
+            .iter().any(|k| lower.contains(k));
+        if hit && (line.contains('=') || line.contains(':')) {
+            let cut = line.find(['=', ':']).unwrap();
+            out.push_str(&line[..=cut]);
+            out.push_str(" [redacted]");
+        } else { out.push_str(line); }
+        out.push('\n');
+    }
+    if !text.ends_with('\n') { out.pop(); }
+    out
+}
+
     fn insert_messages<'m>(
         conn: &rusqlite::Connection,
         session_id: &str,
@@ -721,14 +740,17 @@ impl SessionPersistence {
                 .as_ref()
                 .map(|tc| serde_json::to_string(tc).unwrap_or_default());
 
+            let content = msg.content.as_deref().map(Self::redact_secrets);
+            let tool_calls_redacted = tool_calls_json.as_deref().map(Self::redact_secrets);
+            let reasoning = msg.reasoning_content.as_deref().map(Self::redact_secrets);
             stmt.execute(rusqlite::params![
                 session_id,
                 role,
-                msg.content.as_deref(),
+                content.as_deref(),
                 msg.tool_call_id.as_deref(),
                 msg.name.as_deref(),
-                tool_calls_json.as_deref(),
-                msg.reasoning_content.as_deref(),
+                tool_calls_redacted.as_deref(),
+                reasoning.as_deref(),
                 created_at,
             ])
             .map_err(|e| AgentError::Io(format!("Failed to insert message: {e}")))?;

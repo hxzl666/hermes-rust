@@ -566,7 +566,9 @@ impl ContextManager {
             let mut compressed = self.messages[..head].to_vec();
             compressed.extend(tail);
             let replaced = std::mem::replace(&mut self.messages, compressed);
-            self.compressed_transcripts.push(replaced);
+            // Archive only the replaced tail, not the protected head/system
+            // prompt, else every compression clones it (quadratic DB growth).
+            self.compressed_transcripts.push(replaced[head..].to_vec());
         }
     }
 

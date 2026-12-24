@@ -346,8 +346,7 @@ mod tests {
         turns.iter().cloned().for_each(|m| cm.add_message(m));
         cm.compress();
 
-        let mut replaced = vec![Message::system("System prompt")];
-        replaced.extend(turns);
+        let replaced = turns;
         assert_eq!(cm.take_compressed_transcripts(), vec![replaced]);
         assert_eq!(cm.get_messages()[1..3], prefill, "the model still sees the prefill");
     }
