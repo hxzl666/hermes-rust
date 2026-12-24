@@ -270,8 +270,7 @@ impl ToolHandler for TerminalHandler {
         match decision {
             ApprovalDecision::Denied => {
                 return Err(ToolError::ExecutionFailed(format!(
-                    "Command denied by security policy: {}",
-                    command
+                    "Command denied by security policy: {command}. This command was not executed. Do NOT retry this command or an equivalent destructive command. If the user needs the files removed, use a reversible move to trash or another recovery location instead."
                 )));
             }
             ApprovalDecision::RequiresConfirmation => {
@@ -1477,6 +1476,8 @@ mod tests {
         let handler = TerminalHandler::new(std::sync::Arc::new(MockBackend));
         let err = block_on(handler.execute(json!({"command": "rm -rf /"}))).unwrap_err();
         assert!(err.to_string().contains("denied by security policy"));
+        assert!(err.to_string().contains("Do NOT retry"));
+        assert!(err.to_string().contains("reversible move"));
     }
 
     #[test]

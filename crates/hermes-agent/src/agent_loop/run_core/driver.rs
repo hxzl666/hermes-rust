@@ -89,6 +89,14 @@ impl AgentLoop {
                 .map(Ok);
         }
         if Self::repeated_tool_call_limit_reached(state, &tool_calls) {
+            if let Some(pending_calls) = assistant_msg.tool_calls.as_ref() {
+                for call in pending_calls {
+                    state.ctx.add_message(Message::tool_result(
+                        &call.id,
+                        "blocked: repeated identical tool call",
+                    ));
+                }
+            }
             return Some(Ok(self.finish_incomplete(
                 state,
                 mode,

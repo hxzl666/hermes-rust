@@ -213,7 +213,36 @@ async fn same_tool_fingerprint_three_times_stops_before_third_execution() {
             .iter()
             .filter(|m| m.role == MessageRole::Tool)
             .count(),
-        2
+        3
+    );
+    let calls: Vec<&str> = result
+        .messages
+        .iter()
+        .flat_map(|m| m.tool_calls.iter().flatten())
+        .map(|call| call.id.as_str())
+        .collect();
+    let results: Vec<&str> = result
+        .messages
+        .iter()
+        .filter(|m| m.role == MessageRole::Tool)
+        .filter_map(|m| m.tool_call_id.as_deref())
+        .collect();
+    assert_eq!(
+        calls, results,
+        "every tool call needs a matching result: {:?}",
+        result.messages
+    );
+    assert!(
+        calls.iter().all(|id| results.contains(id)),
+        "tool call id missing response"
+    );
+    assert_eq!(results.last(), Some(&"different-id"));
+    assert!(
+        result
+            .messages
+            .iter()
+            .any(|message| message.content.as_deref()
+                == Some("blocked: repeated identical tool call"))
     );
 }
 
@@ -245,6 +274,29 @@ async fn intent_only_turn_retries_twice_then_returns_incomplete() {
         .and_then(|m| m.content.as_deref())
         .unwrap()
         .contains("not completed after two execution retries"));
+}
+
+#[tokio::test]
+async fn completed_answer_with_let_me_know_finishes_naturally() {
+    let (agent, _home) = make_agent(
+        Arc::new(ScriptedDualProvider::new(vec![text_response(
+            "Done. Let me know if you need more.",
+            1,
+            1,
+        )])),
+        false,
+    );
+    let result = agent
+        .run(
+            vec![Message::user(
+                "Implement the fix in /workspace/repo/src/lib.rs",
+            )],
+            None,
+        )
+        .await
+        .expect("agent run");
+    assert!(result.finished_naturally);
+    assert_eq!(result.total_turns, 1);
 }
 
 #[tokio::test]

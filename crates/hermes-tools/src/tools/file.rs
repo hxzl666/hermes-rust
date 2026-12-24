@@ -932,15 +932,22 @@ impl ToolHandler for WriteFileHandler {
         CredentialGuard::new().check_write_access(Path::new(path), content)?;
 
         let failed = |e: hermes_core::AgentError| ToolError::ExecutionFailed(e.to_string());
+        let user_confirmed_full_replacement = params
+            .get("user_confirmed_full_replacement")
+            .and_then(Value::as_bool)
+            == Some(true);
         match crate::file_state::tracked_file(path).await {
             // The check and the write share the file's edit lock, so no other
             // tool's edit lands between them.
             Some(file) => {
                 let edit_lock = file_edit_lock(&file).await;
                 let _turn = edit_lock.lock().await;
-                if let Some(refusal) = crate::file_state::write_refusal(&params, path, &file).await
-                {
-                    return Err(ToolError::ExecutionFailed(refusal));
+                if !user_confirmed_full_replacement {
+                    if let Some(refusal) =
+                        crate::file_state::write_refusal(&params, path, &file).await
+                    {
+                        return Err(ToolError::ExecutionFailed(refusal));
+                    }
                 }
                 self.backend
                     .write_file(path, content)
@@ -979,9 +986,17 @@ impl ToolHandler for WriteFileHandler {
             }),
         );
 
+        props.insert(
+            "user_confirmed_full_replacement".into(),
+            json!({
+                "type": "boolean",
+                "description": "Set true only when the user explicitly authorized replacing the existing file without reading it first."
+            }),
+        );
+
         tool_schema(
             "write_file",
-            "Write content to a file. Creates the file and parent directories if they don't exist. Overwrites existing content.",
+            "Write content to a file. Creates the file and parent directories if they don't exist. Overwrites existing content; set user_confirmed_full_replacement only when explicitly authorized by the user.",
             JsonSchema::object(props, vec!["path".into(), "content".into()]),
         )
     }

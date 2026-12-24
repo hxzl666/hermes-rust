@@ -7,28 +7,75 @@ enum NoProgressDecision {
 
 fn is_deferral_narration(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
+    let first_sentence = lower
+        .lines()
+        .flat_map(|line| line.split(['.', '!', '?']))
+        .find(|sentence| !sentence.trim().is_empty())
+        .unwrap_or_default()
+        .trim();
+    if first_sentence.starts_with("let me know") || first_sentence.starts_with("i will note") {
+        return false;
+    }
     [
         "i will",
         "i'll",
         "let me",
         "i'm going to",
+        "i can",
+        "i should",
+        "i would",
         "proceeding",
         "next i",
         "report back shortly",
-        "我将",
-        "接下来我",
-        "马上处理",
     ]
     .iter()
-    .any(|m| lower.contains(m))
+    .any(|marker| {
+        first_sentence.starts_with(marker)
+            && first_sentence
+                .get(marker.len()..)
+                .is_some_and(|tail| tail.starts_with(|ch: char| !ch.is_ascii_alphanumeric()))
+    }) || ["我将", "接下来我", "马上处理"]
+        .iter()
+        .any(|marker| first_sentence.starts_with(marker))
 }
 
 fn normalized_narration(text: &str) -> String {
-    text.split(|ch: char| !ch.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect::<Vec<_>>()
-        .join(" ")
+    let chars: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
+    let mut tokens = Vec::new();
+    let mut ascii = String::new();
+    let mut cjk = Vec::new();
+    let flush_ascii = |ascii: &mut String, tokens: &mut Vec<String>| {
+        if !ascii.is_empty() {
+            tokens.push(std::mem::take(ascii));
+        }
+    };
+    let flush_cjk = |cjk: &mut Vec<char>, tokens: &mut Vec<String>| {
+        if cjk.len() == 1 {
+            tokens.push(cjk[0].to_string());
+        } else {
+            tokens.extend(cjk.windows(2).map(|pair| pair.iter().collect()));
+        }
+        cjk.clear();
+    };
+    for ch in chars {
+        if is_cjk(ch) {
+            flush_ascii(&mut ascii, &mut tokens);
+            cjk.push(ch);
+        } else if ch.is_alphanumeric() {
+            flush_cjk(&mut cjk, &mut tokens);
+            ascii.push(ch);
+        } else {
+            flush_ascii(&mut ascii, &mut tokens);
+            flush_cjk(&mut cjk, &mut tokens);
+        }
+    }
+    flush_ascii(&mut ascii, &mut tokens);
+    flush_cjk(&mut cjk, &mut tokens);
+    tokens.join(" ")
+}
+
+fn is_cjk(ch: char) -> bool {
+    matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF)
 }
 
 fn token_jaccard(left: &str, right: &str) -> f64 {
@@ -50,6 +97,27 @@ fn normalized_tool_fingerprint(tool_calls: &[ToolCall]) -> Option<String> {
         fingerprints.push(format!("{}:{arguments}", call.function.name.trim()));
     }
     (!fingerprints.is_empty()).then(|| fingerprints.join("|"))
+}
+
+#[test]
+fn deferral_detection_ignores_completed_followup_and_requires_sentence_lead() {
+    assert!(!is_deferral_narration(
+        "Done. Let me know if you need more."
+    ));
+    assert!(!is_deferral_narration(
+        "The notes say I will proceed tomorrow."
+    ));
+    assert!(!is_deferral_narration("The tokenized output is complete."));
+    assert!(is_deferral_narration("I will proceed now."));
+}
+
+#[test]
+fn chinese_narration_uses_character_bigrams_for_similarity() {
+    let near_a = normalized_narration("我将立即检查这个仓库并修复当前发现的问题然后运行完整测试确认所有功能正常并确保每项改动都经过验证并记录结果");
+    let near_b = normalized_narration("我将立即检查此仓库并修复当前发现的问题然后运行完整测试确认所有功能正常并确保每项改动都经过验证并记录结果");
+    let different = normalized_narration("今天的天气非常晴朗适合散步并欣赏海边的日落景色");
+    assert!(token_jaccard(&near_a, &near_b) >= 0.9);
+    assert!(token_jaccard(&near_a, &different) < 0.2);
 }
 
 impl AgentLoop {
@@ -123,7 +191,8 @@ impl AgentLoop {
             ));
             return None;
         }
-        if let Some(reason) = Self::record_no_progress_narration(state, assistant_msg) {
+        let no_progress = Self::record_no_progress_narration(state, assistant_msg);
+        if let Some(reason) = no_progress {
             match reason {
                 NoProgressDecision::Retry => {
                     state.ctx.add_message(Message::system(
@@ -330,7 +399,8 @@ impl AgentLoop {
         state: &mut RunLoopState,
         content: &str,
     ) -> bool {
-        if !state.execution_required_intent
+        if !state.finalizers_apply
+            || !state.execution_required_intent
             || !finalizer_action_execution_requires_retry(
                 state.ctx.get_messages(),
                 content,

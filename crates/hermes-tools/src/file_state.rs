@@ -374,10 +374,11 @@ fn unseen_reason(path: &str, last_read: Option<Version>, current: Option<Version
     format!(
         "{path} exists but this session has not seen its full current content (never read, \
          patched without a later full read, or only a partial, truncated or redacted view). \
-         Read the file (every page of it, if it needs offset/limit) or use patch for a \
-         targeted edit; a stale conversation copy must not overwrite the current disk \
-         content. If read_file cannot show it whole (a secret is redacted from it, or a \
-         line is too long), edit it with patch.{raw}"
+         Read the file with read_file (every page if it needs offset/limit), merge the change, \
+         then retry write_file; use patch for a targeted edit. If the user explicitly authorizes \
+         discarding the current contents, set user_confirmed_full_replacement=true. If read_file \
+         cannot show it whole (a secret is redacted from it, or a line is too long), edit it with \
+         patch.{raw}"
     )
 }
 

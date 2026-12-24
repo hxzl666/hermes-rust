@@ -242,11 +242,11 @@ static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| 
         ),
         (
             "Password assignment",
-            Regex::new(r"(?i)(?:password|passwd|pwd)\s*[:=]\s*\S+").unwrap(),
+            Regex::new(r"(?i)(?:password|passwd|pwd)\s*[:=]\s*[A-Za-z0-9][A-Za-z0-9._~+/-]{7,}").unwrap(),
         ),
         (
             "Generic secret assignment",
-            Regex::new(r"(?i)(?:secret|token|api_key|apikey|access_key)\s*[:=]\s*\S{8,}").unwrap(),
+            Regex::new(r"(?i)(?:secret|token|api_key|apikey|access_key)\s*[:=]\s*[A-Za-z0-9][A-Za-z0-9._~+/-]{11,}").unwrap(),
         ),
     ]
 });
@@ -1412,13 +1412,15 @@ mod content_tests {
     #[test]
     fn test_check_write_access_blocked_content() {
         let guard = CredentialGuard::new();
-        // Contains an API key pattern
         assert!(guard
             .check_write_access(
                 Path::new("config.txt"),
-                "OPENAI_API_KEY=sk-abc123def456ghi789jkl012mno345"
+                "OPENAI_API_KEY=sk-123456789012345678901234"
             )
             .is_err());
+        assert!(guard
+            .check_write_access(Path::new("config.txt"), "OPENAI_API_KEY=«redacted:sk-…»")
+            .is_ok());
         // Contains a private key
         assert!(guard
             .check_write_access(
@@ -1456,10 +1458,17 @@ mod content_tests {
     #[test]
     fn test_detect_secrets() {
         assert!(detect_secrets("sk-abc123def456ghi789jkl012mno345").is_some());
+        assert!(detect_secrets("«redacted:sk-…»").is_none());
         assert!(detect_secrets("-----BEGIN PRIVATE KEY-----\nMIIEvg").is_some());
-        assert!(detect_secrets("password = hunter2").is_some());
+        assert!(detect_secrets("password = this-is-a-realistic-value-123").is_some());
+        assert!(detect_secrets("password = hunter2").is_none());
+        assert!(detect_secrets("password = ${DATABASE_PASSWORD}").is_none());
+        assert!(detect_secrets("token: ***").is_none());
+        assert!(detect_secrets("password: <redacted>").is_none());
+        assert!(detect_secrets("The token field is optional").is_none());
         assert!(detect_secrets("api_key = 1234567890abcdef").is_some());
         assert!(detect_secrets("AKIA1234567890ABCDEF").is_some());
+        assert!(detect_secrets("«redacted:AKIA…»").is_none());
         assert!(detect_secrets("123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcd1234").is_some());
         assert!(detect_secrets("Hello, world!").is_none());
         assert!(detect_secrets("fn main() { println!(\"hello\"); }").is_none());

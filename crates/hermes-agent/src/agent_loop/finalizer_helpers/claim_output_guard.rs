@@ -339,18 +339,11 @@ fn finalizer_action_execution_requires_retry(
     if assistant_response_has_execution_evidence(&lower) {
         return false;
     }
-    let deferral_markers = [
-        "i will",
-        "i'll",
-        "let me",
-        "i can",
-        "i'm going to",
-        "proceeding",
-        "next i",
-        "i should",
-        "i would",
-    ];
-    deferral_markers.iter().any(|needle| lower.contains(needle))
+    let defers = is_deferral_narration(assistant_text);
+    if !defers {
+        return false;
+    }
+    true
 }
 
 fn detect_contextlattice_connect_intent(messages: &[Message]) -> bool {
