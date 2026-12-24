@@ -1,4 +1,71 @@
+#[derive(PartialEq, Eq)]
+enum NoProgressDecision {
+    Retry,
+    Correct,
+    Terminate,
+}
+
+fn is_deferral_narration(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "i will",
+        "i'll",
+        "let me",
+        "i'm going to",
+        "proceeding",
+        "next i",
+        "report back shortly",
+        "我将",
+        "接下来我",
+        "马上处理",
+    ]
+    .iter()
+    .any(|m| lower.contains(m))
+}
+
+fn normalized_narration(text: &str) -> String {
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn token_jaccard(left: &str, right: &str) -> f64 {
+    let left: HashSet<&str> = left.split_whitespace().collect();
+    let right: HashSet<&str> = right.split_whitespace().collect();
+    let union = left.union(&right).count();
+    if union == 0 {
+        return 1.0;
+    }
+    left.intersection(&right).count() as f64 / union as f64
+}
+
+fn normalized_tool_fingerprint(tool_calls: &[ToolCall]) -> Option<String> {
+    let mut fingerprints = Vec::with_capacity(tool_calls.len());
+    for call in tool_calls {
+        let arguments = serde_json::from_str::<Value>(&call.function.arguments)
+            .map(|value| serde_json::to_string(&value).unwrap_or_default())
+            .unwrap_or_else(|_| call.function.arguments.split_whitespace().collect());
+        fingerprints.push(format!("{}:{arguments}", call.function.name.trim()));
+    }
+    (!fingerprints.is_empty()).then(|| fingerprints.join("|"))
+}
+
 impl AgentLoop {
+    fn repeated_tool_call_limit_reached(state: &mut RunLoopState, tool_calls: &[ToolCall]) -> bool {
+        let Some(fingerprint) = normalized_tool_fingerprint(tool_calls) else {
+            return false;
+        };
+        if state.last_tool_call_fingerprint.as_deref() == Some(&fingerprint) {
+            state.repeated_tool_call_count = state.repeated_tool_call_count.saturating_add(1);
+        } else {
+            state.last_tool_call_fingerprint = Some(fingerprint);
+            state.repeated_tool_call_count = 1;
+        }
+        state.repeated_tool_call_count >= 3
+    }
+
     /// Handles a turn whose assistant response has no tool calls.
     /// Returns `Some(AgentResult)` when the loop finishes naturally, or `None`
     /// when a continuation / finalizer / objective-guard retry was injected.
@@ -16,11 +83,127 @@ impl AgentLoop {
         if self.maybe_retry_finalizers(state, assistant_msg) {
             return None;
         }
+        if Self::intent_action_is_incomplete(state, assistant_msg) {
+            return Some(
+                self.finish_incomplete(
+                    state,
+                    mode,
+                    "The requested action was not completed after two execution retries.",
+                )
+                .await,
+            );
+        }
+        if state.execution_required_intent
+            && is_deferral_narration(assistant_msg.content.as_deref().unwrap_or_default())
+            && !assistant_response_has_execution_evidence(
+                &assistant_msg
+                    .content
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase(),
+            )
+        {
+            if state.finalizer_action_execution_retries >= FINALIZER_ACTION_EXECUTION_MAX_RETRIES {
+                return Some(
+                    self.finish_incomplete(
+                        state,
+                        mode,
+                        "The requested action was not completed after two execution retries.",
+                    )
+                    .await,
+                );
+            }
+            state.finalizer_action_execution_retries =
+                state.finalizer_action_execution_retries.saturating_add(1);
+            state.ctx.add_message(Message::system(
+                "[SYSTEM] The user requested an action. Do not narrate intent; execute it now with a concrete tool call, or state the specific blocker.",
+            ));
+            state.ctx.add_message(Message::user(
+                "Continue by taking the requested action now.",
+            ));
+            return None;
+        }
+        if let Some(reason) = Self::record_no_progress_narration(state, assistant_msg) {
+            match reason {
+                NoProgressDecision::Retry => {
+                    state.ctx.add_message(Message::system(
+                        "[SYSTEM] The user requested an action. Do not narrate intent; execute it now with a concrete tool call, or state the specific blocker.",
+                    ));
+                    state.ctx.add_message(Message::user(
+                        "Continue by taking the requested action now.",
+                    ));
+                    return None;
+                }
+                NoProgressDecision::Correct => {
+                    state.ctx.add_message(Message::system(
+                        "[SYSTEM] No progress has been made. Take a concrete action with a tool now, or state the specific blocker; do not repeat narration.",
+                    ));
+                    state.ctx.add_message(Message::user(
+                        "Continue with a concrete tool action or explain the blocker.",
+                    ));
+                    return None;
+                }
+                NoProgressDecision::Terminate => {
+                    return Some(self.finish_incomplete(
+                        state,
+                        mode,
+                        "Stopped because the assistant repeated the same narration without making tool progress.",
+                    ).await);
+                }
+            }
+        }
         state.reset_finalizer_retries();
         if self.maybe_retry_objective_guard(state, assistant_msg) {
             return None;
         }
         Some(self.finish_naturally(state, mode, assistant_msg).await)
+    }
+
+    fn intent_action_is_incomplete(state: &RunLoopState, assistant_msg: &Message) -> bool {
+        state.execution_required_intent
+            && is_deferral_narration(assistant_msg.content.as_deref().unwrap_or_default())
+            && state.finalizer_action_execution_retries >= FINALIZER_ACTION_EXECUTION_MAX_RETRIES
+            && !assistant_response_has_execution_evidence(
+                &assistant_msg
+                    .content
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase(),
+            )
+    }
+
+    fn record_no_progress_narration(
+        state: &mut RunLoopState,
+        assistant_msg: &Message,
+    ) -> Option<NoProgressDecision> {
+        let current = normalized_narration(assistant_msg.content.as_deref().unwrap_or_default());
+        if current.is_empty() {
+            return None;
+        }
+        match state.no_progress_narration.as_deref() {
+            Some(previous) if token_jaccard(previous, &current) >= 0.9 => {
+                state.no_progress_narration_count =
+                    state.no_progress_narration_count.saturating_add(1);
+            }
+            _ => {
+                state.no_progress_narration = Some(current);
+                state.no_progress_narration_count = 1;
+                state.no_progress_correction_sent = false;
+            }
+        }
+        if state.no_progress_correction_sent {
+            return Some(NoProgressDecision::Terminate);
+        }
+        if state.no_progress_narration_count < 3 {
+            // Intent-only narration must not finish the turn, otherwise
+            // repeats can never be observed by the breaker.
+            if is_deferral_narration(assistant_msg.content.as_deref().unwrap_or_default()) {
+                return Some(NoProgressDecision::Retry);
+            }
+            return None;
+        }
+        state.no_progress_correction_sent = true;
+        Some(NoProgressDecision::Correct)
     }
 
     fn maybe_retry_codex_ack(
@@ -147,7 +330,7 @@ impl AgentLoop {
         state: &mut RunLoopState,
         content: &str,
     ) -> bool {
-        if !state.finalizers_apply
+        if !state.execution_required_intent
             || !finalizer_action_execution_requires_retry(
                 state.ctx.get_messages(),
                 content,
@@ -207,6 +390,30 @@ impl AgentLoop {
             "Re-issue the final response with required verified sections now.",
         ));
         true
+    }
+
+    async fn finish_incomplete(
+        &self,
+        state: &mut RunLoopState,
+        mode: &RunMode,
+        reason: &str,
+    ) -> AgentResult {
+        state.ctx.add_message(Message::assistant(reason));
+        state.replay.record(
+            "session_end",
+            serde_json::json!({
+                "reason": "incomplete_no_progress",
+                "detail": reason,
+                "total_turns": state.total_turns,
+                "session_cost_usd": state.session_cost_usd,
+            }),
+        );
+        mode.emit_incomplete_reason(reason);
+        self.emit_status("lifecycle", reason);
+        mode.unmute_if_muted();
+        let mut result = self.stopped_result(state);
+        result.finished_naturally = false;
+        result
     }
 
     async fn finish_naturally(

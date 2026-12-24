@@ -162,6 +162,113 @@ fn make_agent(
 }
 
 #[tokio::test]
+async fn duplicate_narration_breaker_allows_one_correction_then_stops_incomplete() {
+    let repeated = || text_response("I will proceed now and report back shortly.", 1, 1);
+    let (agent, _home) = make_agent(
+        Arc::new(ScriptedDualProvider::new(vec![
+            repeated(),
+            repeated(),
+            repeated(),
+            repeated(),
+            text_response("unused", 1, 1),
+        ])),
+        false,
+    );
+    let result = agent
+        .run(vec![Message::user("hello")], None)
+        .await
+        .expect("agent run");
+    assert!(!result.finished_naturally);
+    assert_eq!(result.total_turns, 4);
+    assert!(result
+        .messages
+        .last()
+        .and_then(|m| m.content.as_deref())
+        .unwrap()
+        .contains("repeated the same narration"));
+}
+
+#[tokio::test]
+async fn same_tool_fingerprint_three_times_stops_before_third_execution() {
+    let call = || tool_call_response("different-id", "echo_tool", r#"{ "x" : 1 }"#);
+    let (agent, _home) = make_agent(
+        Arc::new(ScriptedDualProvider::new(vec![call(), call(), call()])),
+        true,
+    );
+    let result = agent
+        .run(vec![Message::user("call the tool")], None)
+        .await
+        .expect("agent run");
+    assert!(!result.finished_naturally);
+    assert_eq!(result.total_turns, 3);
+    assert!(result
+        .messages
+        .last()
+        .and_then(|m| m.content.as_deref())
+        .unwrap()
+        .contains("same tool call was requested three times"));
+    assert_eq!(
+        result
+            .messages
+            .iter()
+            .filter(|m| m.role == MessageRole::Tool)
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn intent_only_turn_retries_twice_then_returns_incomplete() {
+    let narrate = || text_response("I will proceed now and report back shortly.", 1, 1);
+    let (agent, _home) = make_agent(
+        Arc::new(ScriptedDualProvider::new(vec![
+            narrate(),
+            narrate(),
+            narrate(),
+        ])),
+        false,
+    );
+    let result = agent
+        .run(
+            vec![Message::user(
+                "Implement the fix in /workspace/repo/src/lib.rs",
+            )],
+            None,
+        )
+        .await
+        .expect("agent run");
+    assert!(!result.finished_naturally);
+    assert_eq!(result.total_turns, 3);
+    assert!(result
+        .messages
+        .last()
+        .and_then(|m| m.content.as_deref())
+        .unwrap()
+        .contains("not completed after two execution retries"));
+}
+
+#[tokio::test]
+async fn normal_answer_without_action_intent_finishes_naturally() {
+    let (agent, _home) = make_agent(
+        Arc::new(ScriptedDualProvider::new(vec![text_response(
+            "The answer is 42.",
+            1,
+            1,
+        )])),
+        false,
+    );
+    let result = agent
+        .run(vec![Message::user("What is the answer to life?")], None)
+        .await
+        .expect("agent run");
+    assert!(result.finished_naturally);
+    assert_eq!(
+        result.messages.last().and_then(|m| m.content.as_deref()),
+        Some("The answer is 42.")
+    );
+}
+
+#[tokio::test]
 async fn unified_driver_matches_blocking_and_streaming_on_tool_and_final_answer() {
     let script = || {
         vec![

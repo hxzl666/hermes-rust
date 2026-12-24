@@ -81,11 +81,23 @@ impl AgentLoop {
             mode.is_streaming(),
         );
         if tool_calls.is_empty() {
+            state.last_tool_call_fingerprint = None;
+            state.repeated_tool_call_count = 0;
             return self
                 .handle_no_tool_calls_turn(state, mode, &assistant_msg, history_includes_tool)
                 .await
                 .map(Ok);
         }
+        if Self::repeated_tool_call_limit_reached(state, &tool_calls) {
+            return Some(Ok(self.finish_incomplete(
+                state,
+                mode,
+                "Stopped because the same tool call was requested three times consecutively without progress.",
+            ).await));
+        }
+        state.no_progress_narration = None;
+        state.no_progress_narration_count = 0;
+        state.no_progress_correction_sent = false;
         match self
             .execute_tool_turn(
                 state,

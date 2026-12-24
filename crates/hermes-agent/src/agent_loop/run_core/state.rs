@@ -42,6 +42,12 @@ struct RunLoopState {
     finalizer_evidence_retries: u32,
     finalizer_output_quality_retries: u32,
     finalizer_action_execution_retries: u32,
+    execution_required_intent: bool,
+    no_progress_narration: Option<String>,
+    no_progress_narration_count: u32,
+    no_progress_correction_sent: bool,
+    last_tool_call_fingerprint: Option<String>,
+    repeated_tool_call_count: u32,
     finalizer_web_research_retries: u32,
     finalizer_google_workspace_retries: u32,
     finalizer_task_focus_retries: u32,
@@ -69,6 +75,7 @@ struct RunLoopInit {
 
 impl RunLoopState {
     fn new(init: RunLoopInit) -> Self {
+        let execution_required_intent = detect_execution_required_intent(init.ctx.get_messages());
         Self {
             ctx: init.ctx,
             tool_errors: Vec::new(),
@@ -112,6 +119,12 @@ impl RunLoopState {
             finalizer_evidence_retries: 0,
             finalizer_output_quality_retries: 0,
             finalizer_action_execution_retries: 0,
+            execution_required_intent,
+            no_progress_narration: None,
+            no_progress_narration_count: 0,
+            no_progress_correction_sent: false,
+            last_tool_call_fingerprint: None,
+            repeated_tool_call_count: 0,
             finalizer_web_research_retries: 0,
             finalizer_google_workspace_retries: 0,
             finalizer_task_focus_retries: 0,

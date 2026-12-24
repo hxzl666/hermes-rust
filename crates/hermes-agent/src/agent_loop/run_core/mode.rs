@@ -174,6 +174,20 @@ impl RunMode {
         }
     }
 
+    fn emit_incomplete_reason(&self, reason: &str) {
+        if let Self::Streaming(driver) = self {
+            (driver.on_chunk)(StreamChunk {
+                delta: Some(hermes_core::StreamDelta {
+                    content: Some(format!("\n\n{reason}")),
+                    tool_calls: None,
+                    extra: None,
+                }),
+                finish_reason: None,
+                usage: None,
+            });
+        }
+    }
+
     fn update_housekeeping_mute(&self, tool_calls: &[ToolCall], assistant_msg: &Message) {
         let Self::Streaming(driver) = self else {
             return;
@@ -306,8 +320,11 @@ fn handle_stream_interrupt(
 ) -> LlmAttemptOutcome {
     if let Some(ref u) = partial.usage {
         llm_span.observe_usage(partial.model.as_str(), u);
-        let cache =
-            hermes_core::cache_stats::record(u.prompt_tokens, u.cache_read_tokens, u.cache_write_tokens);
+        let cache = hermes_core::cache_stats::record(
+            u.prompt_tokens,
+            u.cache_read_tokens,
+            u.cache_write_tokens,
+        );
         tracing::info!(
             target: "hermes_cache",
             prompt_tokens = u.prompt_tokens,
