@@ -8,10 +8,39 @@ enum StreamTurnEvent {
     Finish,
 }
 
+/// One undelivered item in the ordered degraded-mode queue. Text segments
+/// and tool messages share one FIFO so final redelivery preserves the
+/// original event order.
+#[derive(Clone)]
+enum PendingDelivery {
+    Text(String),
+    Tool(String, Option<ParseMode>),
+}
+
+/// Drain-loop state published continuously for abort/panic fallback.
+#[derive(Clone, Default)]
+struct SharedStreamState {
+    frozen_segments: Vec<String>,
+    /// Live (unfrozen) accumulated text not yet delivered.
+    live_pending: String,
+    pending_delivery: Vec<PendingDelivery>,
+    /// Text already visible on the anchor/preview (tracked or untracked).
+    visible_prefix_state: String,
+    /// Delivered chunks of the segment currently being frozen, kept as one
+    /// segment so fallback tail dedup stays exact (no cross-segment joins).
+    inflight_delivered: String,
+    anchor_message_id: Option<String>,
+    untracked_preview: bool,
+}
+
 /// Total budget for one tool-boundary freeze + tool-message send, so serial
 /// chunk sends can never stall the text stream indefinitely.
 const STREAM_BOUNDARY_BUDGET: Duration = Duration::from_secs(5);
+/// Cumulative cap on all boundary waits in one turn: consecutive slow
+/// boundaries degrade to buffered delivery instead of stacking stalls.
+const STREAM_TURN_BOUNDARY_BUDGET: Duration = Duration::from_secs(15);
 const STREAM_SEND_TIMEOUT: Duration = Duration::from_secs(5);
+
 
 /// Final text to deliver after frozen segments. The gateway handler returns
 /// only the last assistant reply, while deltas carry every narration segment
@@ -19,6 +48,15 @@ const STREAM_SEND_TIMEOUT: Duration = Duration::from_secs(5);
 /// must never be stripped from it (a short narration word can coincidentally
 /// prefix the final answer). Only an exact repeat of the last delivered
 /// segment, with no live streamed tail, is suppressed.
+fn longest_common_prefix_len(a: &str, b: &str) -> usize {
+    a.char_indices()
+        .zip(b.char_indices())
+        .take_while(|((_, x), (_, y))| x == y)
+        .last()
+        .map(|((i, c), _)| i + c.len_utf8())
+        .unwrap_or(0)
+}
+
 fn stream_tail_after_frozen(
     frozen_segments: &[String],
     response: &str,
@@ -27,18 +65,41 @@ fn stream_tail_after_frozen(
     if response.trim().is_empty() && !streamed_tail.trim().is_empty() {
         return streamed_tail.to_string();
     }
-    if streamed_tail.trim().is_empty()
-        && frozen_segments
-            .iter()
-            .rev()
-            .find(|s| !s.trim().is_empty())
-            .map(|s| s.trim())
-            == Some(response.trim())
-        && !response.trim().is_empty()
-    {
-        return String::new();
+    // Merge unfrozen streamed tail (may hold narration before the final
+    // reply) with the final response instead of replacing it.
+    let tail = streamed_tail.trim_end();
+    let resp = response.trim();
+    if tail.is_empty() || tail == resp {
+        return response.to_string();
     }
-    response.to_string()
+    if tail.ends_with(resp) {
+        return streamed_tail.to_string();
+    }
+    if resp.starts_with(tail) {
+        return response.to_string();
+    }
+    // No exact overlap: after tool boundaries the tail may hold narration
+    // preceding the final reply, so preserve it in order. Without any
+    // frozen segment it is a draft of the final reply.
+    if frozen_segments.iter().any(|s| !s.trim().is_empty()) {
+        // Longest tail-suffix / response-prefix overlap (>= 4 chars) is the
+        // partially streamed final reply: append only the missing part.
+        let mut overlap = 0usize;
+        for (i, _) in tail.char_indices() {
+            let suffix = &tail[i..];
+            if suffix.chars().count() >= 4 && resp.starts_with(suffix) {
+                overlap = suffix.len();
+                break;
+            }
+        }
+        if overlap > 0 {
+            format!("{tail}{}", &resp[overlap..])
+        } else {
+            format!("{tail}\n\n{resp}")
+        }
+    } else {
+        response.to_string()
+    }
 }
 
 impl Gateway {
@@ -195,7 +256,9 @@ impl Gateway {
         chat_id: &str,
         thread_id: Option<&str>,
     ) {
-        if !consumer.edit_supported() {
+        if !consumer.edit_supported() || consumer.untracked_preview() {
+            // Untracked preview already visible and uneditable: never send
+            // another cumulative preview for this segment.
             return;
         }
         let preview = consumer.get_preview_text();
@@ -234,12 +297,17 @@ impl Gateway {
                     stream_manager.set_message_id(stream_id, &msg_id).await;
                 }
                 Ok(Ok(None)) => {
-                    // Adapter does not expose editable message IDs; stop emitting
-                    // interim previews so we never send a new message per chunk.
-                    consumer.mark_edit_failed(false);
+                    // Adapter sent the preview but exposes no message ID:
+                    // remember the visible text so freeze/final only send
+                    // the continuation, never the whole segment again.
+                    consumer.mark_untracked_preview(preview);
                 }
                 Ok(Err(err)) => consumer.mark_edit_failed_for_error(&err),
-                Err(_) => consumer.mark_edit_failed(true),
+                Err(_) => {
+                    // Ambiguous at-most-once: treat preview as visible so
+                    // freeze only sends the continuation, never a duplicate.
+                    consumer.mark_ambiguous_untracked(preview);
+                }
             }
         }
     }
@@ -258,19 +326,24 @@ impl Gateway {
         thread_id: Option<&str>,
         max_units: usize,
         deadline: tokio::time::Instant,
+        on_delivered: &mut (dyn FnMut(&str) + Send),
     ) -> (String, String) {
         let segment = consumer.accumulated().to_string();
         let anchor = consumer
             .message_id()
             .filter(|id| !id.is_empty() && *id != "__no_edit__")
             .map(str::to_string);
+        let remaining = || deadline.saturating_duration_since(tokio::time::Instant::now());
         if segment.trim().is_empty() {
             if let (Some(adapter), Some(msg_id)) = (adapter, anchor) {
-                let _ = tokio::time::timeout(
-                    Duration::from_secs(3),
-                    adapter.delete_message(chat_id, &msg_id),
-                )
-                .await;
+                let budget = remaining().min(Duration::from_secs(3));
+                if !budget.is_zero() {
+                    let _ = tokio::time::timeout(
+                        budget,
+                        adapter.delete_message(chat_id, &msg_id),
+                    )
+                    .await;
+                }
             }
             consumer.reset_segment();
             return (segment, String::new());
@@ -279,19 +352,49 @@ impl Gateway {
             consumer.reset_segment();
             return (String::new(), segment);
         };
-        let chunks = crate::stream::split_utf16_chunks(&segment, max_units);
+        // Untracked preview already visible: only the continuation beyond
+        // the visible prefix still needs sending.
+        let mut delivered = String::new();
+        let send_text;
+        if consumer.untracked_preview() {
+            let visible = consumer.visible_prefix();
+            if !visible.is_empty() && segment.starts_with(&visible) {
+                delivered.push_str(&visible);
+                on_delivered(&visible);
+                send_text = segment[visible.len()..].to_string();
+            } else {
+                // Adapter reformatted the preview: only the part beyond the
+                // longest common prefix is undelivered.
+                warn!(chat_id = chat_id, "Untracked preview mismatch; retaining unseen remainder");
+                let lcp = visible
+                    .char_indices()
+                    .zip(segment.char_indices())
+                    .take_while(|((_, a), (_, b))| a == b)
+                    .last()
+                    .map(|((i, c), _)| i + c.len_utf8())
+                    .unwrap_or(0);
+                let remainder = segment[lcp..].to_string();
+                on_delivered(&segment[..lcp]);
+                consumer.reset_segment();
+                return (segment[..lcp].to_string(), remainder);
+            }
+        } else {
+            send_text = segment.clone();
+        }
+        let mut chunks = crate::stream::split_utf16_chunks(&send_text, max_units);
         if chunks.is_empty() {
             consumer.reset_segment();
-            return (String::new(), segment);
+            return (delivered, String::new());
         }
-        let remaining = || deadline.saturating_duration_since(tokio::time::Instant::now());
-        let mut delivered = String::new();
         let mut undelivered = String::new();
         let mut rest_start = 0usize;
+        let mut send_failed = false;
         if let Some(msg_id) = anchor {
-            if consumer.last_sent_text() == segment {
-                delivered.push_str(&chunks[0]);
-                rest_start = 1;
+            if consumer.visible_prefix() == segment {
+                // Whole segment already visible: no chunk is resent.
+                delivered.push_str(&segment);
+                on_delivered(&segment);
+                rest_start = chunks.len();
             } else {
                 let budget = remaining().min(STREAM_SEND_TIMEOUT);
                 match tokio::time::timeout(
@@ -302,28 +405,97 @@ impl Gateway {
                 {
                     Ok(Ok(())) => {
                         delivered.push_str(&chunks[0]);
+                        on_delivered(&chunks[0]);
                         rest_start = 1;
                     }
                     Ok(Err(err)) => {
-                        warn!(chat_id = chat_id, error = %err, "Segment freeze edit failed; sending segment as fresh message");
-                        let _ = tokio::time::timeout(
-                            remaining().min(Duration::from_secs(3)),
-                            adapter.delete_message(chat_id, &msg_id),
-                        )
-                        .await;
+                        warn!(chat_id = chat_id, error = %err, "Segment freeze edit failed; deleting anchor before resend");
+                        let deleted = matches!(
+                            tokio::time::timeout(
+                                remaining().min(Duration::from_secs(3)),
+                                adapter.delete_message(chat_id, &msg_id),
+                            )
+                            .await,
+                            Ok(Ok(true))
+                        );
+                        if !deleted {
+                            // Anchor may still show the segment: never send
+                            // a second copy of chunk 0.
+                            warn!(chat_id = chat_id, "Anchor delete failed; keeping visible anchor, sending only the unseen remainder");
+                            let visible = consumer.visible_prefix();
+                            if !visible.is_empty() && chunks[0].starts_with(&visible) {
+                                // Deterministic edit failure: anchor still
+                                // shows only the visible prefix; the unseen
+                                // remainder must be redelivered, not lost.
+                                delivered.push_str(&visible);
+                                on_delivered(&visible);
+                                undelivered.push_str(&chunks[0][visible.len()..]);
+                                rest_start = 1;
+                                send_failed = true;
+                            } else {
+                                // Visible text cannot be matched to chunk 0:
+                                // retain it and the suffix for final delivery
+                                // instead of falsely claiming delivery.
+                                warn!(chat_id = chat_id, "Visible prefix mismatch; retaining unseen remainder");
+                                let lcp = longest_common_prefix_len(&visible, &chunks[0]);
+                                undelivered.push_str(&chunks[0][lcp..]);
+                                rest_start = 1;
+                                send_failed = true;
+                            }
+                        }
                     }
                     Err(_) => {
-                        warn!(chat_id = chat_id, "Segment freeze edit timed out; deleting anchor and resending");
-                        let _ = tokio::time::timeout(
-                            remaining().min(Duration::from_secs(3)),
-                            adapter.delete_message(chat_id, &msg_id),
-                        )
-                        .await;
+                        let confirmed = matches!(
+                            tokio::time::timeout(
+                                remaining().min(STREAM_SEND_TIMEOUT),
+                                adapter.edit_message(chat_id, &msg_id, &chunks[0]),
+                            )
+                            .await,
+                            Ok(Ok(()))
+                        );
+                        if confirmed {
+                            delivered.push_str(&chunks[0]);
+                            on_delivered(&chunks[0]);
+                            rest_start = 1;
+                        } else {
+                        warn!(chat_id = chat_id, "Segment freeze edit timed out; deleting anchor before resend");
+                        let deleted = matches!(
+                            tokio::time::timeout(
+                                remaining().min(Duration::from_secs(3)),
+                                adapter.delete_message(chat_id, &msg_id),
+                            )
+                            .await,
+                            Ok(Ok(true))
+                        );
+                        if !deleted {
+                            warn!(chat_id = chat_id, "Anchor delete failed; keeping visible anchor, sending only the unseen remainder");
+                            let visible = consumer.visible_prefix();
+                            if !visible.is_empty() && chunks[0].starts_with(&visible) {
+                                // Anchor content unconfirmed (edit may have
+                                // applied): never resend a suffix that may
+                                // already be visible.
+                                delivered.push_str(&chunks[0]);
+                                on_delivered(&chunks[0]);
+                                undelivered
+                                    .push_str("\n⚠️ 一段过程消息可能未完整送达。");
+                                rest_start = 1;
+                                send_failed = true;
+                            } else {
+                                // Visible text cannot be matched to chunk 0:
+                                // retain it and the suffix for final delivery
+                                // instead of falsely claiming delivery.
+                                warn!(chat_id = chat_id, "Visible prefix mismatch; retaining unseen remainder");
+                                let lcp = longest_common_prefix_len(&visible, &chunks[0]);
+                                undelivered.push_str(&chunks[0][lcp..]);
+                                rest_start = 1;
+                                send_failed = true;
+                            }
+                        }
+                        }
                     }
                 }
             }
         }
-        let mut send_failed = false;
         for chunk in &chunks[rest_start..] {
             if send_failed {
                 // Keep visible order: once a chunk fails, the whole suffix
@@ -333,6 +505,7 @@ impl Gateway {
             }
             if chunk.trim().is_empty() {
                 delivered.push_str(chunk);
+                on_delivered(chunk);
                 continue;
             }
             let budget = remaining().min(STREAM_SEND_TIMEOUT);
@@ -352,20 +525,30 @@ impl Gateway {
             )
             .await
             {
-                Ok(Ok(_)) => delivered.push_str(chunk),
+                Ok(Ok(_)) => {
+                    delivered.push_str(chunk);
+                    on_delivered(chunk);
+                }
                 Ok(Err(err)) => {
                     warn!(chat_id = chat_id, error = %err, "Segment freeze send failed");
                     undelivered.push_str(chunk);
                     send_failed = true;
                 }
                 Err(_) => {
-                    warn!(chat_id = chat_id, "Segment freeze send timed out");
-                    undelivered.push_str(chunk);
+                    // Ambiguous: platform may have delivered it. At-most-once
+                    // here avoids a visible duplicate.
+                    warn!(chat_id = chat_id, "Segment freeze send timed out; treating as delivered to avoid duplicate");
+                    delivered.push_str(chunk);
+                    on_delivered(chunk);
+                    undelivered.push_str("\n⚠️ 一段过程消息可能未完整送达。");
                     send_failed = true;
                 }
             }
         }
         consumer.reset_segment();
+        if consumer.take_ambiguous_notice() {
+            undelivered.push_str("\n⚠️ 一段过程消息可能未完整送达。");
+        }
         (delivered, undelivered)
     }
 
@@ -382,8 +565,12 @@ impl Gateway {
         platform: String,
         chat_id: String,
         thread_id: Option<String>,
-        shared_frozen: Arc<StdMutex<(Vec<String>, String)>>,
-    ) -> tokio::task::JoinHandle<(crate::stream::StreamConsumer, Vec<String>, String)> {
+        shared_frozen: Arc<StdMutex<SharedStreamState>>,
+    ) -> tokio::task::JoinHandle<(
+        crate::stream::StreamConsumer,
+        Vec<String>,
+        Vec<PendingDelivery>,
+    )> {
         let stream_manager = self.stream_manager.clone();
         let stream_config = self.config.streaming.clone();
         let max_units = stream_config.max_message_length;
@@ -391,16 +578,71 @@ impl Gateway {
             let mut consumer =
                 crate::stream::StreamConsumer::new(&platform, &chat_id, stream_config);
             let mut frozen_segments: Vec<String> = Vec::new();
-            let mut undelivered_text = String::new();
-            // Circuit breaker: after a boundary delivery failure, stop
-            // mid-turn segmenting for this turn (buffer only) so later
-            // events cannot leapfrog the undelivered segment and boundary
-            // stalls cannot accumulate.
+            // Ordered degraded-mode queue: undelivered text segments and
+            // tool messages in original event order.
+            let mut pending_delivery: Vec<PendingDelivery> = Vec::new();
+            // Circuit breaker: after a delivery failure, stop mid-turn text
+            // segmenting (buffer only) so later text cannot leapfrog the
+            // undelivered segment. Tool messages stay decoupled and are
+            // still sent in event order.
             let mut degraded = false;
+            let mut update_degraded = false;
+            let mut turn_budget_left = STREAM_TURN_BOUNDARY_BUDGET;
             let started_at = tokio::time::Instant::now();
             let tick_ms = consumer.config().edit_interval_ms.clamp(10, 50);
             let mut ticker = tokio::time::interval(Duration::from_millis(tick_ms));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            // Publish live state continuously so an abort/panic fallback
+            // never re-sends delivered text or loses the buffered tail.
+            let publish = |frozen: &Vec<String>,
+                           live: &str,
+                           pending: &Vec<PendingDelivery>,
+                           visible_prefix_state: &str,
+                           anchor_message_id: Option<&str>,
+                           untracked_preview: bool| {
+                {
+                    let mut shared = shared_frozen
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *shared = SharedStreamState {
+                        frozen_segments: frozen.clone(),
+                        live_pending: live.to_string(),
+                        pending_delivery: pending.clone(),
+                        visible_prefix_state: visible_prefix_state.to_string(),
+                        inflight_delivered: String::new(),
+                        anchor_message_id: anchor_message_id.map(str::to_string),
+                        untracked_preview,
+                    };
+                }
+            };
+            // Buffer the current segment into the FIFO without re-sending
+            // the part already visible on its anchor/preview.
+            let enqueue_buffered_segment =
+                |consumer: &mut crate::stream::StreamConsumer,
+                 frozen: &mut Vec<String>,
+                 pending: &mut Vec<PendingDelivery>| {
+                    let segment = consumer.accumulated().to_string();
+                    // visible_prefix() is last_sent_text minus cursor: the
+                    // exact text already shown on the tracked anchor or
+                    // untracked preview.
+                    let visible = consumer.visible_prefix();
+                    let lcp = longest_common_prefix_len(&visible, &segment);
+                    let remainder = if lcp > 0 {
+                        frozen.push(segment[..lcp].to_string());
+                        segment[lcp..].to_string()
+                    } else {
+                        segment
+                    };
+                    if !remainder.trim().is_empty() {
+                        pending.push(PendingDelivery::Text(remainder));
+                    }
+                    consumer.reset_segment();
+                };
+            // Exact text already shown on the tracked anchor or untracked
+            // preview (last_sent_text minus cursor).
+            let visible_prefix_state = |consumer: &crate::stream::StreamConsumer| {
+                consumer.visible_prefix()
+            };
 
             'drain: loop {
                 tokio::select! {
@@ -413,132 +655,295 @@ impl Gateway {
                         while let Ok(extra) = event_rx.try_recv() {
                             pending.push(extra);
                         }
-                        let mut finished = false;
-                        for event in pending {
+                        let pending_len = pending.len();
+                        for (idx, event) in pending.into_iter().enumerate() {
                             match event {
                                 StreamTurnEvent::Delta(chunk) => {
                                     consumer.on_delta(&chunk);
-                                    let _ = stream_manager.update_stream(&stream_id, &chunk).await;
+                                    // In-memory bookkeeping only; still bounded
+                                    // so it can never stall the drain loop.
+                                    if !update_degraded {
+                                        // Whole-turn: first slow update disables
+                                        // further bookkeeping waits.
+                                        if tokio::time::timeout(
+                                            Duration::from_millis(200),
+                                            stream_manager.update_stream(&stream_id, &chunk),
+                                        )
+                                        .await
+                                        .is_err()
+                                        {
+                                            update_degraded = true;
+                                        }
+                                    }
+                                    publish(
+                                        &frozen_segments,
+                                        consumer.accumulated(),
+                                        &pending_delivery,
+                                        &visible_prefix_state(&consumer),
+                                        consumer.message_id(),
+                                        consumer.untracked_preview(),
+                                    );
                                 }
                                 StreamTurnEvent::ToolBoundary(tool_progress) => {
+                                    let boundary_started = tokio::time::Instant::now();
                                     if degraded {
-                                        continue;
-                                    }
-                                    let deadline =
-                                        tokio::time::Instant::now() + STREAM_BOUNDARY_BUDGET;
-                                    // Retry previously undelivered frozen text
-                                    // before anything newer, preserving order.
-                                    if !undelivered_text.trim().is_empty() {
-                                        if let Some(adapter) = adapter.as_ref() {
-                                            let retry = std::mem::take(&mut undelivered_text);
-                                            let mut retry_delivered = String::new();
-                                            let mut remaining = String::new();
-                                            let mut failed = false;
-                                            for chunk in crate::stream::split_utf16_chunks(
-                                                &retry, max_units,
-                                            ) {
-                                                if failed {
-                                                    remaining.push_str(&chunk);
-                                                    continue;
-                                                }
+                                        // Ordered FIFO: buffer the finished text
+                                        // segment, then the tool message; nothing
+                                        // newer may leapfrog the queue.
+                                        enqueue_buffered_segment(
+                                            &mut consumer,
+                                            &mut frozen_segments,
+                                            &mut pending_delivery,
+                                        );
+                                        if let Some((message, parse_mode)) = tool_progress {
+                                            pending_delivery
+                                                .push(PendingDelivery::Tool(message, parse_mode));
+                                        }
+                                    } else if turn_budget_left.is_zero() {
+                                        degraded = true;
+                                        warn!(chat_id = %chat_id, "Turn boundary budget exhausted; buffering for final delivery");
+                                        enqueue_buffered_segment(
+                                            &mut consumer,
+                                            &mut frozen_segments,
+                                            &mut pending_delivery,
+                                        );
+                                        if let Some((message, parse_mode)) = tool_progress {
+                                            pending_delivery
+                                                .push(PendingDelivery::Tool(message, parse_mode));
+                                        }
+                                    } else {
+                                        let deadline = boundary_started
+                                            + STREAM_BOUNDARY_BUDGET.min(turn_budget_left);
+                                        // Incremental publish: each delivered chunk
+                                        // is recorded immediately and the live
+                                        // remainder shrinks, so an abort mid-freeze
+                                        // cannot duplicate it.
+                                        // Pre-register the tool message before
+                                        // freeze: panic anywhere in this
+                                        // boundary must not lose it.
+                                        // Ordered preregistration: unseen segment
+                                        // remainder first, then the tool item.
+                                        let visible_now = visible_prefix_state(&consumer);
+                                        let accumulated_now =
+                                            consumer.accumulated().to_string();
+                                        let lcp_now = longest_common_prefix_len(
+                                            &visible_now,
+                                            &accumulated_now,
+                                        );
+                                        // Anchor may be deleted during freeze:
+                                        // preregister the full segment so an
+                                        // abort cannot lose the visible part.
+                                        let unseen_segment =
+                                            if consumer.message_id().is_some() {
+                                                accumulated_now.clone()
+                                            } else {
+                                                accumulated_now[lcp_now..].to_string()
+                                            };
+                                        let segment_item_index = if unseen_segment.trim().is_empty() {
+                                            usize::MAX
+                                        } else {
+                                            pending_delivery.len()
+                                        };
+                                        let mut preregistered = pending_delivery.clone();
+                                        if !unseen_segment.trim().is_empty() {
+                                            preregistered
+                                                .push(PendingDelivery::Text(unseen_segment));
+                                        }
+                                        if let Some((message, parse_mode)) = &tool_progress {
+                                            preregistered.push(PendingDelivery::Tool(
+                                                message.clone(),
+                                                parse_mode.clone(),
+                                            ));
+                                        }
+                                        publish(&frozen_segments, "", &preregistered, &visible_now, consumer.message_id(), consumer.untracked_preview());
+                                        let shared_cb = shared_frozen.clone();
+                                        let cb_frozen = frozen_segments.clone();
+                                        let mut cb_inflight = String::new();
+                                        let mut cb_anchor: Option<String> = consumer.message_id().map(str::to_string);
+                                        let cb_segment = consumer.accumulated().to_string();
+                                        let cb_visible_len = visible_now.len();
+                                        let cb_untracked = consumer.untracked_preview();
+                                        let mut cb_delivered_total = 0usize;
+                                        let mut cb_pending_delivery = preregistered.clone();
+                                        let mut on_delivered = move |chunk: &str| {
+                                            // Anchor becomes a frozen message
+                                            // once delivery is confirmed.
+                                            cb_anchor = None;
+                                            cb_inflight.push_str(chunk);
+                                            cb_delivered_total += chunk.len();
+                                            // Offset accounting: anchor chunks
+                                            // include the visible prefix,
+                                            // untracked chunks are remainder only.
+                                            // on_delivered totals already include
+                                            // the visible prefix on both paths.
+                                            let _ = (cb_untracked, cb_visible_len);
+                                            // Callback totals are absolute
+                                            // confirmed offsets (visible prefix
+                                            // or actual LCP included by caller).
+                                            let upto =
+                                                cb_delivered_total.min(cb_segment.len());
+                                            if let Some(PendingDelivery::Text(item)) =
+                                                cb_pending_delivery.get_mut(segment_item_index)
+                                            {
+                                                *item = cb_segment[upto..].to_string();
+                                            }
+                                            cb_pending_delivery.retain(|item| {
+                                                !matches!(
+                                                    item,
+                                                    PendingDelivery::Text(t)
+                                                        if t.trim().is_empty()
+                                                )
+                                            });
+                                            {
+                                                let mut shared = shared_cb
+                                                    .lock()
+                                                    .unwrap_or_else(|poisoned| {
+                                                        poisoned.into_inner()
+                                                    });
+                                                *shared = SharedStreamState {
+                                                    frozen_segments: cb_frozen.clone(),
+                                                    live_pending: String::new(),
+                                                    pending_delivery: cb_pending_delivery.clone(),
+                                                    visible_prefix_state: cb_inflight.clone(),
+                                                    inflight_delivered: cb_inflight.clone(),
+                                                    anchor_message_id: cb_anchor.clone(),
+                                                    untracked_preview: cb_untracked,
+                                                };
+                                            }
+                                        };
+                                        let (delivered, undelivered) =
+                                            Self::freeze_stream_segment(
+                                                &mut consumer,
+                                                adapter.as_ref(),
+                                                &chat_id,
+                                                thread_id.as_deref(),
+                                                max_units,
+                                                deadline,
+                                                &mut on_delivered,
+                                            )
+                                            .await;
+                                        if !delivered.trim().is_empty() {
+                                            frozen_segments.push(delivered);
+                                        }
+                                        if !undelivered.trim().is_empty() {
+                                            pending_delivery
+                                                .push(PendingDelivery::Text(undelivered));
+                                            degraded = true;
+                                            warn!(chat_id = %chat_id, "Segment delivery failed; buffering in order for final delivery");
+                                        }
+                                        // Tool message: sent in place only while
+                                        // the queue is empty; any failure joins
+                                        // the FIFO and degrades the turn.
+                                        if let Some((message, parse_mode)) = tool_progress {
+                                            if degraded {
+                                                pending_delivery.push(PendingDelivery::Tool(
+                                                    message, parse_mode,
+                                                ));
+                                            } else {
                                                 let budget = deadline
                                                     .saturating_duration_since(
                                                         tokio::time::Instant::now(),
                                                     )
                                                     .min(STREAM_SEND_TIMEOUT);
-                                                let sent = !budget.is_zero()
-                                                    && matches!(
-                                                        tokio::time::timeout(
-                                                            budget,
-                                                            adapter.send_message_tracked(
-                                                                &chat_id,
-                                                                &chunk,
-                                                                None,
-                                                                SendMessageOptions::non_conversational_threaded(
-                                                                    thread_id.as_deref(),
-                                                                ),
+                                                // Timeout is ambiguous (may have
+                                                // delivered): never auto-resend.
+                                                enum ToolSend {
+                                                    Sent,
+                                                    Failed,
+                                                    Ambiguous,
+                                                }
+                                                let outcome = if budget.is_zero() {
+                                                    ToolSend::Failed
+                                                } else if let Some(adapter) = adapter.as_ref() {
+                                                    match tokio::time::timeout(
+                                                        budget,
+                                                        adapter.send_message_tracked(
+                                                            &chat_id,
+                                                            &message,
+                                                            parse_mode.clone(),
+                                                            SendMessageOptions::non_conversational_threaded(
+                                                                thread_id.as_deref(),
                                                             ),
-                                                        )
-                                                        .await,
-                                                        Ok(Ok(_))
-                                                    );
-                                                if sent {
-                                                    retry_delivered.push_str(&chunk);
+                                                        ),
+                                                    )
+                                                    .await
+                                                    {
+                                                        Ok(Ok(_)) => ToolSend::Sent,
+                                                        Ok(Err(_)) => ToolSend::Failed,
+                                                        Err(_) => ToolSend::Ambiguous,
+                                                    }
                                                 } else {
-                                                    remaining.push_str(&chunk);
-                                                    failed = true;
-                                                }
-                                            }
-                                            if !retry_delivered.trim().is_empty() {
-                                                frozen_segments.push(retry_delivered);
-                                            }
-                                            undelivered_text = remaining;
-                                        }
-                                    }
-                                    let (delivered, undelivered) = Self::freeze_stream_segment(
-                                        &mut consumer,
-                                        adapter.as_ref(),
-                                        &chat_id,
-                                        thread_id.as_deref(),
-                                        max_units,
-                                        deadline,
-                                    )
-                                    .await;
-                                    if !delivered.trim().is_empty() {
-                                        frozen_segments.push(delivered);
-                                    }
-                                    undelivered_text.push_str(&undelivered);
-                                    if !undelivered_text.trim().is_empty() {
-                                        degraded = true;
-                                        warn!(chat_id = %chat_id, "Segment delivery failed; degrading to buffered final delivery for this turn");
-                                    }
-                                    if let Ok(mut shared) = shared_frozen.lock() {
-                                        *shared =
-                                            (frozen_segments.clone(), undelivered_text.clone());
-                                    }
-                                    if let (Some(adapter), Some((message, parse_mode))) =
-                                        (adapter.as_ref(), tool_progress.filter(|_| !degraded))
-                                    {
-                                        let budget = deadline
-                                            .saturating_duration_since(tokio::time::Instant::now())
-                                            .min(STREAM_SEND_TIMEOUT);
-                                        if budget.is_zero() {
-                                            warn!(chat_id = %chat_id, "Tool progress skipped: boundary budget exhausted");
-                                        } else {
-                                            match tokio::time::timeout(
-                                                budget,
-                                                adapter.send_message_tracked(
-                                                    &chat_id,
-                                                    &message,
-                                                    parse_mode,
-                                                    SendMessageOptions::non_conversational_threaded(
-                                                        thread_id.as_deref(),
-                                                    ),
-                                                ),
-                                            )
-                                            .await
-                                            {
-                                                Ok(Ok(_)) => {}
-                                                Ok(Err(err)) => {
-                                                    warn!(chat_id = %chat_id, error = %err, "Tool progress send failed");
-                                                    degraded = true;
-                                                }
-                                                Err(_) => {
-                                                    warn!(chat_id = %chat_id, "Tool progress send timed out");
-                                                    degraded = true;
+                                                    ToolSend::Failed
+                                                };
+                                                match outcome {
+                                                    ToolSend::Sent => {
+                                                        // Remove preregistered
+                                                        // tool from shared state
+                                                        // immediately.
+                                                        publish(
+                                                            &frozen_segments,
+                                                            "",
+                                                            &pending_delivery,
+                                                            "",
+                                                            None,
+                                                            false,
+                                                        );
+                                                    }
+                                                    ToolSend::Failed => {
+                                                        warn!(chat_id = %chat_id, "Tool progress not delivered in place; buffering in order");
+                                                        pending_delivery.push(
+                                                            PendingDelivery::Tool(
+                                                                message, parse_mode,
+                                                            ),
+                                                        );
+                                                        degraded = true;
+                                                    }
+                                                    ToolSend::Ambiguous => {
+                                                        warn!(chat_id = %chat_id, "Tool progress send timed out; not resending to avoid duplicate");
+                                                        pending_delivery.push(
+                                                            PendingDelivery::Text(
+                                                                "⚠️ 一条工具进度消息可能已送达。".to_string(),
+                                                            ),
+                                                        );
+                                                        degraded = true;
+                                                        publish(
+                                                            &frozen_segments,
+                                                            "",
+                                                            &pending_delivery,
+                                                            "",
+                                                            None,
+                                                            false,
+                                                        );
+                                                    }
                                                 }
                                             }
                                         }
                                     }
+                                    turn_budget_left = turn_budget_left
+                                        .saturating_sub(boundary_started.elapsed());
+                                    publish(
+                                        &frozen_segments,
+                                        consumer.accumulated(),
+                                        &pending_delivery,
+                                        &visible_prefix_state(&consumer),
+                                        consumer.message_id(),
+                                        consumer.untracked_preview(),
+                                    );
                                 }
-                                StreamTurnEvent::Finish => finished = true,
+                                StreamTurnEvent::Finish => {
+                                    let late_in_batch = pending_len - idx - 1;
+                                    if late_in_batch > 0 {
+                                        warn!(chat_id = %chat_id, late_events = late_in_batch, "Dropped stream events after Finish in same batch");
+                                    }
+                                    break 'drain;
+                                }
                             }
-                        }
-                        if finished {
-                            break 'drain;
                         }
                         let elapsed = started_at.elapsed().as_millis() as u64;
                         if !degraded && consumer.should_flush_with_elapsed(Some(elapsed)) {
+                            // No outer timeout: cancelling flush mid-send
+                            // would lose preview state. Internal send timeout
+                            // bounds it; elapsed counts against turn budget.
                             Self::flush_stream_preview(
                                 &mut consumer,
                                 adapter.as_ref(),
@@ -553,6 +958,9 @@ impl Gateway {
                     _ = ticker.tick() => {
                         let elapsed = started_at.elapsed().as_millis() as u64;
                         if !degraded && consumer.should_flush_with_elapsed(Some(elapsed)) {
+                            // No outer timeout: cancelling flush mid-send
+                            // would lose preview state. Internal send timeout
+                            // bounds it; elapsed counts against turn budget.
                             Self::flush_stream_preview(
                                 &mut consumer,
                                 adapter.as_ref(),
@@ -566,12 +974,24 @@ impl Gateway {
                     }
                 }
             }
-            if degraded && !consumer.accumulated().trim().is_empty() {
-                // Buffered narration after the failure point is redelivered
-                // with the final reply, in order, instead of vanishing.
-                undelivered_text.push_str(consumer.accumulated());
+            let mut late = 0usize;
+            while event_rx.try_recv().is_ok() {
+                late += 1;
             }
-            (consumer, frozen_segments, undelivered_text)
+            if late > 0 {
+                warn!(chat_id = %chat_id, late_events = late, "Dropped stream events arriving after Finish");
+            }
+            // Live tail stays in the consumer: final-stage tail construction
+            // takes it exactly once (never also via undelivered_text).
+            publish(
+                &frozen_segments,
+                consumer.accumulated(),
+                &pending_delivery,
+                &visible_prefix_state(&consumer),
+                consumer.message_id(),
+                consumer.untracked_preview(),
+            );
+            (consumer, frozen_segments, pending_delivery)
         })
     }
 
@@ -803,7 +1223,7 @@ impl Gateway {
                 let _ = boundary_tx.send(StreamTurnEvent::ToolBoundary(tool_progress));
             },
         )));
-        let shared_frozen = Arc::new(StdMutex::new((Vec::new(), String::new())));
+        let shared_frozen = Arc::new(StdMutex::new(SharedStreamState::default()));
         let mut drain_handle = self.spawn_stream_drain_loop(
             event_rx,
             adapter_snapshot,
@@ -840,23 +1260,35 @@ impl Gateway {
             guard.stop();
         }
 
-        let fallback_consumer = |shared: &Arc<StdMutex<(Vec<String>, String)>>| {
-            let (segments, undelivered) = shared
+        let fallback_consumer = |shared: &Arc<StdMutex<SharedStreamState>>| {
+            let state = shared
                 .lock()
-                .map(|guard| guard.clone())
-                .unwrap_or_default();
-            (
-                crate::stream::StreamConsumer::new(
-                    &incoming.platform,
-                    &incoming.chat_id,
-                    self.config.streaming.clone(),
-                ),
-                segments,
-                undelivered,
-            )
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            // Live text already visible on the anchor/preview must not be
+            // re-sent: only its unseen continuation joins the queue.
+            let pending = state.pending_delivery;
+            let mut frozen = state.frozen_segments;
+            if !state.inflight_delivered.trim().is_empty() {
+                frozen.push(state.inflight_delivered.clone());
+            }
+            // Live tail restored into the consumer exactly once; never also
+            // queued as pending (that would duplicate it).
+            let mut consumer = crate::stream::StreamConsumer::new(
+                &incoming.platform,
+                &incoming.chat_id,
+                self.config.streaming.clone(),
+            );
+            consumer.restore_snapshot(
+                state.live_pending.clone(),
+                state.visible_prefix_state.clone(),
+                state.anchor_message_id.clone(),
+                state.untracked_preview,
+            );
+            (consumer, frozen, pending)
         };
-        let (mut consumer, frozen_segments, undelivered_text) =
-            match tokio::time::timeout(Duration::from_secs(120), &mut drain_handle).await {
+        let (mut consumer, frozen_segments, pending_delivery) =
+            match tokio::time::timeout(Duration::from_secs(30), &mut drain_handle).await {
                 Ok(Ok(result)) => result,
                 Ok(Err(_)) => fallback_consumer(&shared_frozen),
                 Err(_) => {
@@ -909,17 +1341,114 @@ impl Gateway {
         // Segments frozen at tool boundaries are already visible in order;
         // finalize only the unfrozen tail so the full response is never
         // re-edited into the first anchor message.
-        let mut tail =
-            stream_tail_after_frozen(&frozen_segments, &response, consumer.accumulated());
-        if !undelivered_text.trim().is_empty() {
-            // Frozen segment delivery failed earlier: redeliver it ahead of
-            // the tail instead of losing it. No substring deletion: the
-            // response is the last reply only and must stay intact.
-            tail = if tail.trim().is_empty() {
-                undelivered_text.clone()
-            } else {
-                format!("{undelivered_text}\n\n{tail}")
+        let mut tail_context = frozen_segments.clone();
+        if !pending_delivery.is_empty() {
+            tail_context.push("pending".to_string());
+        }
+        let tail =
+            stream_tail_after_frozen(&tail_context, &response, consumer.accumulated());
+        // Ordered degraded queue first, ahead of the final tail. Bounded
+        // per-item/total; each piece gets one retry, and a still-failing
+        // piece stops the queue (nothing leapfrogs it) with a visible
+        // degradation notice before the tail.
+        let pending_deadline = tokio::time::Instant::now() + STREAM_BOUNDARY_BUDGET;
+        let mut failed_items = 0usize;
+        let mut failed_bytes = 0usize;
+        let mut queue_stopped = false;
+        for item in &pending_delivery {
+            if queue_stopped {
+                failed_items += 1;
+                continue;
+            }
+            let pieces: Vec<(String, Option<ParseMode>)> = match item {
+                PendingDelivery::Text(text) => crate::stream::split_utf16_chunks(
+                    text,
+                    self.config.streaming.max_message_length,
+                )
+                .into_iter()
+                .map(|chunk| (chunk, None))
+                .collect(),
+                PendingDelivery::Tool(text, parse_mode) => {
+                    let chunks = crate::stream::split_utf16_chunks(
+                        text,
+                        self.config.streaming.max_message_length,
+                    );
+                    // Split pieces may cut markup entities: send plain.
+                    let mode = if chunks.len() > 1 {
+                        None
+                    } else {
+                        parse_mode.clone()
+                    };
+                    chunks.into_iter().map(|chunk| (chunk, mode.clone())).collect()
+                }
             };
+            for (text_owned, parse_mode) in &pieces {
+                let text = text_owned.as_str();
+                if text.trim().is_empty() {
+                    continue;
+                }
+                let mut delivered = false;
+                for _attempt in 0..2 {
+                    let budget = pending_deadline
+                        .saturating_duration_since(tokio::time::Instant::now())
+                        .min(STREAM_SEND_TIMEOUT);
+                    if budget.is_zero() {
+                        break;
+                    }
+                    match tokio::time::timeout(
+                        budget,
+                        self.send_notify_message_threaded(
+                            &incoming.platform,
+                            &incoming.chat_id,
+                            text,
+                            parse_mode.clone(),
+                            reply_thread_id.as_deref(),
+                        ),
+                    )
+                    .await
+                    {
+                        Ok(Ok(())) => {
+                            delivered = true;
+                            break;
+                        }
+                        Ok(Err(err)) => {
+                            warn!(chat_id = %incoming.chat_id, error = %err, "Pending delivery attempt failed")
+                        }
+                        Err(_) => {
+                            // Ambiguous: may have delivered; do not retry.
+                            warn!(chat_id = %incoming.chat_id, "Pending delivery timed out; treating as delivered to avoid duplicate");
+                            delivered = true;
+                            failed_items += 1;
+                            queue_stopped = true;
+                            break;
+                        }
+                    }
+                }
+                if !delivered {
+                    failed_items += 1;
+                    failed_bytes += text.len();
+                    queue_stopped = true;
+                    break;
+                }
+                if queue_stopped {
+                    break;
+                }
+            }
+        }
+        if failed_items > 0 || consumer.take_ambiguous_notice() {
+            warn!(chat_id = %incoming.chat_id, failed_items, failed_bytes, "Pending delivery incomplete; notifying user");
+            let notice = "⚠️ 有过程消息未能完整送达。".to_string();
+            let _ = tokio::time::timeout(
+                STREAM_SEND_TIMEOUT,
+                self.send_notify_message_threaded(
+                    &incoming.platform,
+                    &incoming.chat_id,
+                    &notice,
+                    None,
+                    reply_thread_id.as_deref(),
+                ),
+            )
+            .await;
         }
         if tail.trim().is_empty() {
             self.cleanup_streaming_preview(&incoming.platform, &incoming.chat_id, &consumer)

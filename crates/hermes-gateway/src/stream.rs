@@ -470,6 +470,8 @@ pub struct StreamConsumer {
     final_response_sent: bool,
     final_content_delivered: bool,
     message_created_at: Option<Instant>,
+    untracked_preview: bool,
+    ambiguous_notice: bool,
 }
 
 impl StreamConsumer {
@@ -494,6 +496,8 @@ impl StreamConsumer {
             final_response_sent: false,
             final_content_delivered: false,
             message_created_at: None,
+            untracked_preview: false,
+            ambiguous_notice: false,
         }
     }
 
@@ -529,6 +533,52 @@ impl StreamConsumer {
 
     pub fn edit_supported(&self) -> bool {
         self.edit_supported
+    }
+
+    /// Preview was sent by an adapter that exposes no message ID: it is
+    /// visible but cannot be edited or deleted.
+    pub fn untracked_preview(&self) -> bool {
+        self.untracked_preview
+    }
+
+    /// Restore a consumer snapshot after drain abort/panic: accumulated
+    /// live text, exact visible anchor text, and anchor ID.
+    pub fn restore_snapshot(
+        &mut self,
+        accumulated: String,
+        visible: String,
+        anchor: Option<String>,
+        untracked_preview: bool,
+    ) {
+        self.accumulated = accumulated;
+        self.last_sent_text = visible;
+        self.message_id = anchor;
+        self.already_sent = self.message_id.is_some() || untracked_preview;
+        self.untracked_preview = untracked_preview;
+        self.edit_supported = !untracked_preview;
+    }
+
+    pub fn mark_ambiguous_preview(&mut self) {
+        self.already_sent = true;
+        self.untracked_preview = true;
+        self.edit_supported = false;
+    }
+
+    pub fn mark_ambiguous_untracked(&mut self, sent_text: String) {
+        self.mark_untracked_preview(sent_text);
+        self.ambiguous_notice = true;
+    }
+
+    pub fn take_ambiguous_notice(&mut self) -> bool {
+        std::mem::take(&mut self.ambiguous_notice)
+    }
+
+    pub fn mark_untracked_preview(&mut self, sent_text: String) {
+        self.untracked_preview = true;
+        self.already_sent = true;
+        self.edit_supported = false;
+        self.last_sent_text = sent_text;
+        self.last_edit_time = Some(Instant::now());
     }
 
     pub fn fallback_final_send(&self) -> bool {
@@ -829,6 +879,7 @@ impl StreamConsumer {
         self.message_created_at = None;
         self.final_response_sent = false;
         self.final_content_delivered = false;
+        self.untracked_preview = false;
     }
 
     /// Variant of `reset_segment` that preserves the `"__no_edit__"` sentinel
@@ -857,6 +908,16 @@ mod tests {
     use super::*;
 
     // -- StreamConfig -------------------------------------------------------
+
+    #[test]
+    fn restore_snapshot_preserves_untracked_state() {
+        let mut consumer = StreamConsumer::new("telegram", "chat1", StreamConfig::default());
+        consumer.restore_snapshot("完整段".to_string(), "可见".to_string(), None, true);
+        assert!(consumer.untracked_preview());
+        assert!(!consumer.edit_supported());
+        assert_eq!(consumer.accumulated(), "完整段");
+        assert_eq!(consumer.visible_prefix(), "可见");
+    }
 
     #[test]
     fn stream_config_default() {

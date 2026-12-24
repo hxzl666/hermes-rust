@@ -1913,6 +1913,114 @@ async fn gateway_streaming_tool_boundaries_interleave_segments_in_event_order() 
     assert_eq!(ordered, ["tool-0", "先分析", "tool-1", "tool-2", "再总结"]);
 }
 
+/// Adapter that fails the first send of one chosen text, records the rest.
+struct FailOnceAdapter {
+    sends: Arc<Mutex<Vec<String>>>,
+    fail_text: &'static str,
+    failed: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl PlatformAdapter for FailOnceAdapter {
+    async fn start(&self) -> Result<(), GatewayError> {
+        Ok(())
+    }
+    async fn stop(&self) -> Result<(), GatewayError> {
+        Ok(())
+    }
+    async fn send_message(
+        &self,
+        _chat_id: &str,
+        text: &str,
+        _parse_mode: Option<ParseMode>,
+    ) -> Result<(), GatewayError> {
+        if text == self.fail_text && !self.failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err(GatewayError::SendFailed("fixture failure".into()));
+        }
+        self.sends.lock().unwrap().push(text.to_string());
+        Ok(())
+    }
+    async fn edit_message(
+        &self,
+        _chat_id: &str,
+        _message_id: &str,
+        _text: &str,
+    ) -> Result<(), GatewayError> {
+        Ok(())
+    }
+    async fn send_file(
+        &self,
+        _chat_id: &str,
+        _file_path: &str,
+        _caption: Option<&str>,
+    ) -> Result<(), GatewayError> {
+        Ok(())
+    }
+    fn is_running(&self) -> bool {
+        true
+    }
+    fn platform_name(&self) -> &str {
+        "fail-once-test"
+    }
+}
+
+#[tokio::test]
+async fn gateway_tool_message_failure_is_buffered_not_dropped() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let session_mgr = Arc::new(SessionManager::new(SessionConfig::default()));
+    let mut dm_manager = DmManager::with_pair_behavior();
+    dm_manager.authorize_user("user1");
+    let gateway = Arc::new(Gateway::new(
+        session_mgr,
+        dm_manager,
+        GatewayConfig {
+            streaming_enabled: true,
+            ..Default::default()
+        },
+    ));
+    gateway
+        .register_adapter(
+            "fail-once-test",
+            Arc::new(FailOnceAdapter {
+                sends: sent.clone(),
+                fail_text: "tool-1",
+                failed: std::sync::atomic::AtomicBool::new(false),
+            }),
+        )
+        .await;
+    gateway
+        .set_streaming_handler_with_context(Arc::new(|_messages, context, on_chunk| {
+            Box::pin(async move {
+                let boundary = context
+                    .stream_segment_boundary
+                    .clone()
+                    .expect("streaming turn must carry a segment boundary");
+                on_chunk("先分析".to_string());
+                boundary.emit(Some(("tool-1".to_string(), None)));
+                on_chunk("中途段".to_string());
+                boundary.emit(Some(("tool-2".to_string(), None)));
+                on_chunk("再总结".to_string());
+                Ok("再总结".to_string())
+            })
+        }))
+        .await;
+    let incoming = IncomingMessage {
+        platform: "fail-once-test".into(),
+        chat_id: "chat1".into(),
+        user_id: "user1".into(),
+        text: "hello".into(),
+        message_id: None,
+        thread_id: None,
+        is_dm: true,
+    };
+    gateway.route_message(&incoming).await.unwrap();
+    let ordered = sent.lock().unwrap().clone();
+    // tool-1 failed in place: the whole degraded queue (tool-1, mid
+    // narration, tool-2) must redeliver in original event order ahead of
+    // the final tail, with nothing dropped or duplicated.
+    assert_eq!(ordered, ["先分析", "tool-1", "中途段", "tool-2", "再总结"]);
+}
+
 #[test]
 fn stream_tail_after_frozen_cases() {
     let seg = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -1931,10 +2039,18 @@ fn stream_tail_after_frozen_cases() {
         stream_tail_after_frozen(&seg(&["结论"]), "前面讨论过结论，最终建议采用方案 B", ""),
         "前面讨论过结论，最终建议采用方案 B"
     );
-    // Response already delivered verbatim as last frozen segment.
+    // Text equality with a frozen segment does not prove the final reply
+    // was delivered in order: never suppress it.
     assert_eq!(
         stream_tail_after_frozen(&seg(&["先分析", "最终结论"]), "最终结论", ""),
-        ""
+        "最终结论"
+    );
+    // Cross-segment concatenation must never suppress the final answer:
+    // narration chunks that happen to join into the response text are not
+    // proof the response was delivered.
+    assert_eq!(
+        stream_tail_after_frozen(&seg(&["先分析", "ABC", "DEF", "GHI"]), "ABCDEFGHI", ""),
+        "ABCDEFGHI"
     );
     // Live streamed tail in anchor: finalize edits it to the response.
     assert_eq!(
