@@ -48,7 +48,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
     let effective_command = cli.effective_command();
     if matches!(&effective_command, CliCommand::Gateway(args) if args.multiplex && args.action.as_deref() != Some("migrate"))
     {
-        eprintln!("Error: --multiplex is only valid with 'gateway migrate'.");
+        eprintln!("错误：--multiplex 仅适用于 'gateway migrate'。");
         return ExitCode::FAILURE;
     }
     let runs_before_oneshot = runs_before_oneshot(&effective_command)
@@ -61,7 +61,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
     {
         refuse_run_limits(
             cli.run_limits,
-            "apply only to query runs (`-z`, `chat --query` or `chat --query-file`)",
+            "仅适用于查询运行（`-z`、`chat --query` 或 `chat --query-file`）",
         );
     }
     if cli.oneshot.is_some() && matches!(effective_command, CliCommand::Resume(_)) {
@@ -72,7 +72,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
         std::process::exit(1);
     }
     if cli.oneshot.is_some() && matches!(effective_command, CliCommand::Policy(_)) {
-        eprintln!("Error: `policy` cannot be combined with -z/--oneshot.");
+        eprintln!("错误：`policy` 不能与 -z/--oneshot 同时使用。");
         std::process::exit(1);
     }
     let is_pre_home = matches!(
@@ -94,14 +94,14 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
         if let Some(name) = cli.profile.as_deref() {
             if cli.config_dir.is_some() {
                 eprintln!(
-                    "Error: --profile and --config-dir each choose the home; give one of them."
+                    "错误：--profile 和 --config-dir 都用于指定主目录，只能给其中一个。"
                 );
                 std::process::exit(1);
             }
             match hermes_cli::profiles::profile_home(name) {
                 Ok(home) => std::env::set_var("HERMES_HOME", home),
                 Err(error) => {
-                    eprintln!("Error: {error}");
+                    eprintln!("错误：{error}");
                     std::process::exit(1);
                 }
             }
@@ -194,24 +194,24 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                 Ok(true) => return ExitCode::SUCCESS,
                 Ok(false) => {}
                 Err(err) => {
-                    eprintln!("Error: {}", err);
+                    eprintln!("错误：{}", err);
                     std::process::exit(1);
                 }
             }
             if oneshot_should_use_app_runtime(&prompt) {
                 refuse_run_limits(
                     run_limits,
-                    "do not apply to one-shot runs that HERMES_ONESHOT_APP_RUNTIME or HERMES_QUORUM_AUTO_ARM sends to the app runtime. Unset them to use the flags",
+                    "不适用于被 HERMES_ONESHOT_APP_RUNTIME 或 HERMES_QUORUM_AUTO_ARM 送入应用运行时的一次性运行。取消设置它们才能使用这些参数",
                 );
                 let mut app = match App::new(cli.clone()).await {
                     Ok(app) => app,
                     Err(err) => {
-                        eprintln!("Error: {}", err);
+                        eprintln!("错误：{}", err);
                         std::process::exit(1);
                     }
                 };
                 if let Err(err) = app.handle_input(&prompt).await {
-                    eprintln!("Error: {}", err);
+                    eprintln!("错误：{}", err);
                     // `exit` skips destructors; dropping the app releases any
                     // cloud browser session its tools hold.
                     drop(app);
@@ -236,7 +236,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                     oneshot_auth_model_hint.as_deref(),
                 ) {
                     eprintln!(
-                        "Detected OAuth auth failure for provider '{}' in one-shot mode; running `reformed auth verify {}` and retrying once...",
+                        "检测到一次性模式下提供商 '{}' 的 OAuth 认证失败；正在运行 `reformed auth verify {}` 并重试一次…",
                         provider, provider
                     );
                     if let Err(verify_err) = run_auth(
@@ -252,13 +252,13 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                     .await
                     {
                         eprintln!(
-                            "Warning: automatic `auth verify {}` failed: {}",
+                            "警告：自动 `auth verify {}` 失败：{}",
                             provider, verify_err
                         );
                     }
                     if let Err(hydrate_err) = hydrate_provider_env_from_vault_for_cli(&cli).await {
                         eprintln!(
-                            "Warning: automatic credential hydration after `auth verify {}` failed: {}",
+                            "警告：`auth verify {}` 后自动加载凭证失败：{}",
                             provider, hydrate_err
                         );
                     }
@@ -284,13 +284,13 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                         // Every provider that reaches here supports `auth login`.
                         if !oneshot_login_prompt_available() {
                             eprintln!(
-                                "OAuth still invalid for provider '{}', but this process is not attached to an interactive terminal. Run `reformed auth login {}` in a real terminal, then retry.",
+                                "提供商 '{}' 的 OAuth 仍无效，但本进程未连接到交互式终端。请在真实终端运行 `reformed auth login {}` 后重试。",
                                 login_provider, login_provider
                             );
                         } else {
                             let freshness = if force_fresh { "fresh " } else { "" };
                             eprintln!(
-                                "OAuth still invalid for provider '{}'; launching `reformed auth login {}` for a {}login and retrying once...",
+                                "提供商 '{}' 的 OAuth 仍无效；正在启动 `reformed auth login {}` 进行{}登录并重试一次…",
                                 login_provider, login_provider, freshness
                             );
                             let login_result = run_oneshot_oauth_login_repair(
@@ -320,7 +320,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                 }
             }
             if let Err(e) = result.map(exit_on_run_limit) {
-                eprintln!("Error: {}", e);
+                eprintln!("错误：{}", e);
                 std::process::exit(1);
             }
             return ExitCode::SUCCESS;
@@ -353,7 +353,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                     CliCommand::Chat(args)
                 }
                 Err(e) => {
-                    eprintln!("Error: {}", e);
+                    eprintln!("错误：{}", e);
                     std::process::exit(error_code);
                 }
             }
@@ -744,7 +744,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                         )
                         .await;
                     } else if std::io::stdin().is_terminal() {
-                        print!("Set up ACP browser tools now? [y/N] ");
+                        print!("现在设置 ACP 浏览器工具吗？[y/N] ");
                         let _ = std::io::stdout().flush();
                         let mut answer = String::new();
                         if std::io::stdin().read_line(&mut answer).is_ok()
@@ -788,7 +788,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                     json,
                 },
             ) {
-                eprintln!("Error: {error}");
+                eprintln!("错误：{error}");
                 std::process::exit(1);
             }
             return ExitCode::SUCCESS;
@@ -820,17 +820,17 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
             // already exists, so --profile or --config-dir would be silently ignored here.
             if cli.profile.is_some() || cli.config_dir.is_some() {
                 eprintln!(
-                    "Error: --profile and --config-dir do not apply to import-hermes-sessions, which writes to --profile-dir."
+                    "错误：--profile 和 --config-dir 不适用于 import-hermes-sessions，该命令写入 --profile-dir。"
                 );
                 std::process::exit(1);
             }
             match hermes_cli::commands::import_hermes_sessions(&export, &profile_dir) {
                 Ok(summary) => println!(
-                    "Imported {} sessions with {} active messages into {}. Excluded {} inactive or metadata rows.",
+                    "已导入 {} 个会话（{} 条活跃消息）到 {}。排除了 {} 行非活跃或元数据记录。",
                     summary.sessions, summary.messages, profile_dir.display(), summary.excluded_rows,
                 ),
                 Err(error) => {
-                    eprintln!("Error: {error}");
+                    eprintln!("错误：{error}");
                     std::process::exit(1);
                 }
             }
@@ -860,7 +860,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                     }
                 }
                 Err(error) => {
-                    eprintln!("Error: {error}");
+                    eprintln!("错误：{error}");
                     std::process::exit(1);
                 }
             }
@@ -888,7 +888,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
             {
                 Ok(rendered) => println!("{rendered}"),
                 Err(err) => {
-                    eprintln!("Error: {err}");
+                    eprintln!("错误：{err}");
                     std::process::exit(2);
                 }
             }
@@ -907,7 +907,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                 Ok(false) => return ExitCode::SUCCESS,
                 Ok(true) => std::process::exit(1),
                 Err(error) => {
-                    eprintln!("Error: {error}");
+                    eprintln!("错误：{error}");
                     std::process::exit(1);
                 }
             }
@@ -920,7 +920,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
                 json: args.json,
             };
             if let Err(error) = hermes_cli::commands::run_session_eval_cli(options) {
-                eprintln!("Error: {error}");
+                eprintln!("错误：{error}");
                 std::process::exit(1);
             }
             return ExitCode::SUCCESS;
@@ -1079,7 +1079,7 @@ async fn run_main_with_cli(mut cli: Cli) -> ExitCode {
     };
 
     if let Err(e) = result {
-        eprintln!("Error: {}", e);
+        eprintln!("错误：{}", e);
         std::process::exit(1);
     }
     ExitCode::SUCCESS
@@ -1094,18 +1094,18 @@ async fn finish_oneshot_oauth_login_repair<T>(
 ) -> Result<T, AgentError> {
     if let Err(login_err) = login_result {
         eprintln!(
-            "Warning: automatic `auth login {}` failed: {}",
+            "警告：自动 `auth login {}` 失败：{}",
             login_provider, login_err
         );
         eprintln!(
-            "Action required: run `reformed auth login {}` in a real terminal, then retry this command.",
+            "需要操作：请在真实终端运行 `reformed auth login {}`，然后重试此命令。",
             login_provider
         );
         return previous;
     }
     if let Err(hydrate_err) = hydrate_provider_env_from_vault_for_cli(cli).await {
         eprintln!(
-            "Warning: automatic credential hydration after `auth login {}` failed: {}",
+            "警告：`auth login {}` 后自动加载凭证失败：{}",
             login_provider, hydrate_err
         );
     }
@@ -1144,7 +1144,7 @@ fn run_import_agent_with(
 ) -> i32 {
     use hermes_cli::agent_import::{import_agent, AgentImportRequest};
     let Some(source) = source.or_else(|| default_dir(agent)) else {
-        eprintln!("Error: no home folder found; name the agent's folder with --source.");
+        eprintln!("错误：未找到主目录；请用 --source 指定智能体的目录。");
         return 1;
     };
     let home = hermes_config::hermes_home();

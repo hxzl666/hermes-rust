@@ -241,11 +241,11 @@ async fn handle_graph_command(app: &mut App, args: &[&str]) -> Result<CommandRes
         }
         "help" => emit_command_output(
             app,
-            "Usage: /graph [status|embeddings|repo [path] [--max-files N]]",
+            "用法：/graph [status|embeddings|repo [path] [--max-files N]]",
         ),
         _ => emit_command_output(
             app,
-            "Usage: /graph [status|embeddings|repo [path] [--max-files N]]",
+            "用法：/graph [status|embeddings|repo [path] [--max-files N]]",
         ),
     }
     Ok(CommandResult::Handled)
@@ -262,7 +262,7 @@ fn handle_image_command(app: &mut App, args: &[&str]) -> Result<CommandResult, A
                 )
             })
             .unwrap_or_else(|| {
-                "No pending image hint.\nUsage: /image <path> | /image clear".to_string()
+                "No pending image hint.\n用法：/image <path> | /image clear".to_string()
             });
         emit_command_output(app, status);
         return Ok(CommandResult::Handled);
@@ -276,7 +276,7 @@ fn handle_image_command(app: &mut App, args: &[&str]) -> Result<CommandResult, A
 
     let path = args.join(" ").trim().to_string();
     if path.is_empty() {
-        emit_command_output(app, "Usage: /image <path> | /image clear");
+        emit_command_output(app, "用法：/image <path> | /image clear");
         return Ok(CommandResult::Handled);
     }
     let exists = Path::new(&path).exists();
@@ -370,7 +370,7 @@ fn parse_objective_wait_seconds(raw: &str) -> Option<u64> {
 fn parse_objective_wait_request(args: &[&str]) -> Result<ObjectiveWaitRequest, String> {
     let Some(raw_target) = args.get(1).map(|v| v.trim()).filter(|v| !v.is_empty()) else {
         return Err(
-            "Usage: /objective wait <pid|session_id|session:<id>|--session <id>|--seconds <n>|for <n>s> [reason...]"
+            "用法：/objective wait <pid|session_id|session:<id>|--session <id>|--seconds <n>|for <n>s> [reason...]"
                 .to_string(),
         );
     };
@@ -385,7 +385,7 @@ fn parse_objective_wait_request(args: &[&str]) -> Result<ObjectiveWaitRequest, S
 
     if matches!(lower.as_str(), "--session" | "session" | "sid") {
         let Some(session_id) = args.get(2).map(|v| v.trim()).filter(|v| !v.is_empty()) else {
-            return Err("Usage: /objective wait --session <session_id> [reason...]".to_string());
+            return Err("用法：/objective wait --session <session_id> [reason...]".to_string());
         };
         return Ok(ObjectiveWaitRequest::Session(
             session_id.to_string(),
@@ -398,7 +398,7 @@ fn parse_objective_wait_request(args: &[&str]) -> Result<ObjectiveWaitRequest, S
         "--seconds" | "seconds" | "second" | "secs" | "sec" | "for" | "timer"
     ) {
         let Some(raw_seconds) = args.get(2).map(|v| v.trim()).filter(|v| !v.is_empty()) else {
-            return Err("Usage: /objective wait --seconds <seconds> [reason...]".to_string());
+            return Err("用法：/objective wait --seconds <seconds> [reason...]".to_string());
         };
         let seconds = parse_objective_wait_seconds(raw_seconds)
             .ok_or_else(|| "objective wait seconds must be positive".to_string())?;
@@ -495,7 +495,7 @@ fn apply_objective_wait_request(
 }
 
 fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResult, AgentError> {
-    let objective_usage = "Usage: `/objective <text>` or `/objective status|verify|plan|constraints|counterfactual <scenario> | <expected_delta>|wait <pid|session_id|--session <id>|--seconds <n>|for <n>s> [reason...]|unwait|lifecycle [status|active|pause|resume|budget-limited|achieved|unmet]|behavior [status|list|balanced|strict|autonomous|mission|minimal]|profile [status|list|general|me|set <id>]|context [status|list|max|balanced|fast]|simulator [status|balanced|strict|aggressive]|ensemble [status|committee|single|debate]|ledger [status|tail [n]|clear]|dag [status|rebuild|clear]|eval [status|tail [n]]|clear`.";
+    let objective_usage = "用法：`/objective <text>` or `/objective status|verify|plan|constraints|counterfactual <scenario> | <expected_delta>|wait <pid|session_id|--session <id>|--seconds <n>|for <n>s> [reason...]|unwait|lifecycle [status|active|pause|resume|budget-limited|achieved|unmet]|behavior [status|list|balanced|strict|autonomous|mission|minimal]|profile [status|list|general|me|set <id>]|context [status|list|max|balanced|fast]|simulator [status|balanced|strict|aggressive]|ensemble [status|committee|single|debate]|ledger [status|tail [n]|clear]|dag [status|rebuild|clear]|eval [status|tail [n]]|clear`.";
 
     if let Some(first) = args.first() {
         let cmd = first.trim().to_ascii_lowercase();
@@ -613,7 +613,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
             }
             emit_command_output(
                 app,
-                "Usage: /objective lifecycle [status|list|active|pause|resume|budget-limited|achieved|unmet] [reason...]",
+                "用法：/objective lifecycle [status|list|active|pause|resume|budget-limited|achieved|unmet] [reason...]",
             );
             return Ok(CommandResult::Handled);
         }
@@ -813,7 +813,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
                 _ => {
                     emit_command_output(
                         app,
-                        "Usage: /objective context [status|list|max|balanced|fast]",
+                        "用法：/objective context [status|list|max|balanced|fast]",
                     );
                     return Ok(CommandResult::Handled);
                 }
@@ -888,7 +888,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
                     let Some(name) = args.get(2) else {
                         emit_command_output(
                             app,
-                            "Usage: /objective profile set <name> (or use /objective profile me|general)",
+                            "用法：/objective profile set <name> (or use /objective profile me|general)",
                         );
                         return Ok(CommandResult::Handled);
                     };
@@ -908,7 +908,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
                 _ => {
                     emit_command_output(
                         app,
-                        "Usage: /objective profile [status|list|general|me|set <id>]",
+                        "用法：/objective profile [status|list|general|me|set <id>]",
                     );
                     return Ok(CommandResult::Handled);
                 }
@@ -939,7 +939,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
             if !matches!(sub.as_str(), "balanced" | "strict" | "aggressive") {
                 emit_command_output(
                     app,
-                    "Usage: /objective simulator [status|balanced|strict|aggressive]",
+                    "用法：/objective simulator [status|balanced|strict|aggressive]",
                 );
                 return Ok(CommandResult::Handled);
             }
@@ -981,7 +981,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
             if !matches!(sub.as_str(), "committee" | "single" | "debate") {
                 emit_command_output(
                     app,
-                    "Usage: /objective ensemble [status|committee|single|debate]",
+                    "用法：/objective ensemble [status|committee|single|debate]",
                 );
                 return Ok(CommandResult::Handled);
             }
@@ -1051,7 +1051,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
                 emit_command_output(app, out.trim_end());
                 return Ok(CommandResult::Handled);
             }
-            emit_command_output(app, "Usage: /objective ledger [status|tail [n]|clear]");
+            emit_command_output(app, "用法：/objective ledger [status|tail [n]|clear]");
             return Ok(CommandResult::Handled);
         }
 
@@ -1377,7 +1377,7 @@ fn handle_objective_command(app: &mut App, args: &[&str]) -> Result<CommandResul
             if args.len() < 2 {
                 emit_command_output(
                     app,
-                    "Usage: /objective counterfactual <scenario> | <expected_delta>",
+                    "用法：/objective counterfactual <scenario> | <expected_delta>",
                 );
                 return Ok(CommandResult::Handled);
             }

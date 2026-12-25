@@ -134,14 +134,14 @@ fn maybe_nous_401_diagnostic(
         .join("auth.json");
 
     Some(format!(
-        "Nous 401 — Portal authentication failed.\n\
-         Response: {response_snippet}\n\
-         Most likely: Portal OAuth expired, account out of credits, or agent key revoked.\n\
-         Troubleshooting:\n\
-          - Re-authenticate: hermes auth add nous\n\
-           - Check credits / billing: https://portal.nousresearch.com\n\
-           - Verify stored credentials: {}\n\
-           - Switch providers temporarily: /model <model> --provider openrouter",
+        "Nous 401——Portal 认证失败。\n\
+         响应：{response_snippet}\n\
+         常见原因：Portal OAuth 过期、账号额度用完，或代理密钥被吊销。\n\
+         排查：\n\
+          - 重新认证：hermes auth add nous\n\
+           - 查额度/账单：https://portal.nousresearch.com\n\
+           - 核对已存凭证：{}\n\
+           - 临时切换服务商：/model <model> --provider openrouter",
         auth_json.display()
     ))
 }

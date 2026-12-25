@@ -140,26 +140,26 @@ fn tools_summary_and_toggles_reflect_persisted_state() {
     let root = temp.path();
 
     let initial = invoke_ok(root, &["tools", "", "", "", "true"]);
-    assert_line(&initial, "Tool summary (platform=cli):");
-    assert_line(&initial, "  enabled: (none)");
-    assert_line(&initial, "  disabled: (none)");
+    assert_line(&initial, "工具摘要（platform=cli):");
+    assert_line(&initial, "  已启用：(none)");
+    assert_line(&initial, "  已禁用：(none)");
 
     let enabled = invoke_ok(root, &["tools", "enable", "terminal", "fixture"]);
-    assert_line(&enabled, "Enabled tool 'terminal' for platform 'fixture'.");
+    assert_line(&enabled, "已启用工具 'terminal'（平台 'fixture'）。");
     invoke_ok(root, &["tools", "enable", "terminal"]);
 
     let summary = invoke_ok(root, &["tools", "list", "", "fixture", "true"]);
-    assert_line(&summary, "Tool summary (platform=fixture):");
-    assert_line(&summary, "  enabled: terminal");
-    assert_line(&summary, "  disabled: (none)");
+    assert_line(&summary, "工具摘要（platform=fixture):");
+    assert_line(&summary, "  已启用：terminal");
+    assert_line(&summary, "  已禁用：(none)");
 
     let disabled = invoke_ok(root, &["tools", "disable", "terminal"]);
-    assert_line(&disabled, "Disabled tool 'terminal' for platform 'cli'.");
+    assert_line(&disabled, "已禁用工具 'terminal'（平台 'cli'）。");
     invoke_ok(root, &["tools", "disable", "terminal", "fixture"]);
 
     let summary = invoke_ok(root, &["tools", "list", "", "", "true"]);
-    assert_line(&summary, "  enabled: (none)");
-    assert_line(&summary, "  disabled: terminal");
+    assert_line(&summary, "  已启用：(none)");
+    assert_line(&summary, "  已禁用：terminal");
 
     let listing = invoke_ok(root, &["tools", "list", "", "fixture"]);
     assert!(listing.contains("• terminal [disabled]"), "{listing}");
@@ -167,8 +167,8 @@ fn tools_summary_and_toggles_reflect_persisted_state() {
 
     invoke_ok(root, &["tools", "enable", "terminal"]);
     let summary = invoke_ok(root, &["tools", "list", "", "", "true"]);
-    assert_line(&summary, "  enabled: terminal");
-    assert_line(&summary, "  disabled: (none)");
+    assert_line(&summary, "  已启用：terminal");
+    assert_line(&summary, "  已禁用：(none)");
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn tools_invalid_actions_do_not_modify_config() {
     let stdout = invoke_ok(root, &["tools", "not-an-action"]);
     assert_line(
         &stdout,
-        "Unknown tools action: not-an-action. Use 'list', 'enable', or 'disable'.",
+        "未知的工具操作：not-an-action。请使用 'list'、'enable' 或 'disable'。",
     );
     assert_eq!(fs::read(path).unwrap(), original);
 }
@@ -249,12 +249,12 @@ fn config_reports_usage_errors_and_unknown_names() {
     }
 
     let stdout = invoke_ok(root, &["config", "get", "coverage_unknown_key"]);
-    assert_line(&stdout, "Unknown config key: coverage_unknown_key");
+    assert_line(&stdout, "未知的配置键：coverage_unknown_key");
     let stdout = invoke_ok(root, &["config", "coverage-unknown-action"]);
-    assert_line(&stdout, "Unknown config action: 'coverage-unknown-action'.");
+    assert_line(&stdout, "未知的配置操作：'coverage-unknown-action'.");
     assert_line(
         &stdout,
-        "Available: show, get, set, path, env-path, check, edit, migrate",
+        "可用：show、get、set、path、env-path、check、edit、migrate",
     );
 }
 
@@ -267,14 +267,14 @@ fn config_env_path_reports_presence_of_the_dotenv_file() {
     assert_line(&missing, &path.display().to_string());
     assert_line(
         &missing,
-        "(not found — create it to set environment overrides)",
+        "（未找到——创建它以设置环境覆盖）",
     );
 
     let contents = "# test fixture\n";
     fs::write(&path, contents).unwrap();
     let present = invoke_ok(root, &["config", "env-path"]);
     assert_line(&present, &path.display().to_string());
-    assert_line(&present, "(exists)");
+    assert_line(&present, "（存在）");
     assert_eq!(fs::read_to_string(path).unwrap(), contents);
 }
 
@@ -286,15 +286,15 @@ fn config_migration_preserves_json_and_does_not_overwrite_yaml() {
     let new = root.join("config.yaml");
 
     let absent = invoke_ok(root, &["config", "migrate"]);
-    assert_line(&absent, "No legacy config.json found. Nothing to migrate.");
+    assert_line(&absent, "未找到旧版 config.json。无需迁移。");
     assert!(!new.exists());
 
     let legacy = json!({"model": "openai:gpt-5.5"});
     let contents = legacy.to_string();
     fs::write(&old, &contents).unwrap();
     let migrated = invoke_ok(root, &["config", "migrate"]);
-    assert_line(&migrated, "Migrated config.json -> config.yaml");
-    assert_line(&migrated, "The old config.json was preserved.");
+    assert_line(&migrated, "已迁移 config.json -> config.yaml");
+    assert_line(&migrated, "旧的 config.json 已保留。");
     assert_eq!(fs::read_to_string(&old).unwrap(), contents);
     let yaml = fs::read_to_string(&new).unwrap();
     assert_eq!(serde_yaml::from_str::<Value>(&yaml).unwrap(), legacy);
@@ -303,7 +303,7 @@ fn config_migration_preserves_json_and_does_not_overwrite_yaml() {
     let repeated = invoke_ok(root, &["config", "migrate"]);
     assert_line(
         &repeated,
-        "config.yaml already exists. No migration needed.",
+        "config.yaml 已存在。无需迁移。",
     );
     assert_eq!(fs::read_to_string(new).unwrap(), yaml);
 }
@@ -317,7 +317,7 @@ fn config_migration_reports_bad_json_and_unreadable_input() {
 
     fs::write(&old, "{ invalid json").unwrap();
     let invalid = invoke_ok(root, &["config", "migrate"]);
-    assert_line(&invalid, "Could not parse config.json as JSON.");
+    assert_line(&invalid, "无法将 config.json 解析为 JSON。");
     assert_eq!(fs::read_to_string(&old).unwrap(), "{ invalid json");
     assert!(!new.exists());
 
@@ -339,7 +339,7 @@ fn config_edit_reports_a_missing_editor_without_creating_config() {
     let stdout = invoke_ok(root, &["config", "edit"]);
     let editor = root.join("fixture-editor");
     assert!(
-        stdout.contains(&format!("Could not launch editor '{}':", editor.display())),
+        stdout.contains(&format!("无法启动编辑器 '{}':", editor.display())),
         "{stdout}"
     );
     assert!(!root.join("config.yaml").exists());
@@ -362,7 +362,7 @@ fn config_edit_passes_the_path_to_the_editor_and_reports_its_status() {
     let path = root.join("config.yaml");
     write_script(&editor, "printf '%s\\n' 'model: openai:gpt-5.5' > \"$1\"");
     let saved = invoke_ok(root, &["config", "edit"]);
-    assert_line(&saved, "Config saved.");
+    assert_line(&saved, "配置已保存。");
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
         "model: openai:gpt-5.5\n"
@@ -371,7 +371,7 @@ fn config_edit_passes_the_path_to_the_editor_and_reports_its_status() {
     write_script(&editor, "false");
     let failed = invoke_ok(root, &["config", "edit"]);
     assert!(failed.contains("Editor exited with:"), "{failed}");
-    assert!(!failed.contains("Config saved."), "{failed}");
+    assert!(!failed.contains("配置已保存。"), "{failed}");
     assert_eq!(fs::read_to_string(path).unwrap(), "model: openai:gpt-5.5\n");
 }
 
@@ -396,7 +396,7 @@ fn computer_use_reports_an_unavailable_driver_in_both_formats() {
         let stdout = invoke_ok(root, &["computer-use", action]);
         assert_line(
             &stdout,
-            &format!("cua-driver: not installed or not on PATH (looked for {command})"),
+            &format!("cua-driver：未安装或不在 PATH 中（查找的是 {command})"),
         );
         assert!(stdout.contains(computer_use_install_hint()), "{stdout}");
     }
@@ -444,10 +444,10 @@ fn computer_use_manifest_prints_consistent_json_and_text() {
         .map(|value| value.as_str().unwrap())
         .collect();
     let text = invoke_ok(root, &["computer-use", "manifest"]);
-    assert_line(&text, &format!("driver command: {driver}"));
+    assert_line(&text, &format!("驱动命令：{driver}"));
     assert_line(
         &text,
-        &format!("MCP invocation: {command} {}", args.join(" ")),
+        &format!("MCP 调用：{command} {}", args.join(" ")),
     );
 }
 
@@ -472,7 +472,7 @@ esac"#,
     let command = status["driver_command"].as_str().unwrap();
 
     let text = invoke_ok(root, &["computer-use", "status"]);
-    assert_line(&text, &format!("cua-driver: available ({command})"));
+    assert_line(&text, &format!("cua-driver：可用（{command})"));
     assert_line(&text, "  doctor: hermes computer-use doctor");
 
     let failed = invoke(

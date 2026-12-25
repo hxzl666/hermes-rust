@@ -480,7 +480,7 @@ pub fn build_tool_preview_from_value(
 
     if tool_name == "todo" {
         if map.get("todos").is_none() {
-            return Some("reading task list".to_string());
+            return Some("正在读取任务清单".to_string());
         }
         let count = map
             .get("todos")
@@ -489,9 +489,9 @@ pub fn build_tool_preview_from_value(
             .unwrap_or(0);
         let merge = map.get("merge").and_then(Value::as_bool).unwrap_or(false);
         return Some(if merge {
-            format!("updating {count} task(s)")
+            format!("正在更新 {count} 个任务")
         } else {
-            format!("planning {count} task(s)")
+            format!("正在规划 {count} 个任务")
         });
     }
 
@@ -505,7 +505,7 @@ pub fn build_tool_preview_from_value(
             .and_then(value_to_scalar_string)
             .unwrap_or_default();
         return Some(format!(
-            "to {}: \"{}\"",
+            "发给 {}：\"{}\"",
             target,
             truncate_chars(&message, 20)
         ));
@@ -699,7 +699,7 @@ mod tests {
             40,
         )
         .unwrap();
-        assert_eq!(todo_preview, "planning 2 task(s)");
+        assert_eq!(todo_preview, "正在规划 2 个任务");
 
         let message_preview = build_tool_preview_from_value(
             "send_message",
@@ -707,7 +707,7 @@ mod tests {
             40,
         )
         .unwrap();
-        assert!(message_preview.starts_with("to telegram:abc:"));
+        assert!(message_preview.starts_with("发给 telegram:abc："));
     }
 
     #[test]
@@ -942,7 +942,7 @@ mod tests {
         );
         assert_eq!(
             build_tool_preview_from_value("todo", &json!({}), 80).as_deref(),
-            Some("reading task list")
+            Some("正在读取任务清单")
         );
         assert_eq!(
             build_tool_preview_from_value(
@@ -951,7 +951,7 @@ mod tests {
                 80
             )
             .as_deref(),
-            Some("updating 1 task(s)")
+            Some("正在更新 1 个任务")
         );
         assert_eq!(
             build_tool_preview_from_value(

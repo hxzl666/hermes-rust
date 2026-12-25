@@ -28,15 +28,15 @@
 
             let Some(state) = isolated_state(&[], |stdout| {
                 for expected in [
-                    "(no webhooks in ",
-                    "Webhook subscriptions (",
+                    "（",
+                    "Webhook 订阅（",
                     "events=(all)",
                     "events=push, release",
-                    "Webhooks (",
+                    "Webhook（",
                     FIRST_URL,
                     SECOND_URL,
-                    "No matching webhook removed.",
-                    "Removed subscription 'build-alerts'.",
+                    "没有匹配的 webhook 被删除。",
+                    "已删除订阅 'build-alerts'.",
                 ] {
                     assert!(
                         stdout.contains(expected),
@@ -407,9 +407,9 @@
         #[tokio::test]
         async fn lumio_reports_empty_status_and_accepts_idempotent_logout() {
             let Some(state) = isolated_state(&[], |stdout| {
-                assert_eq!(stdout.matches("Lumio: not logged in").count(), 2);
+                assert_eq!(stdout.matches("Lumio：未登录").count(), 2);
                 assert!(stdout.contains("Lumio token removed."));
-                assert!(stdout.contains("Unknown lumio action: 'unexpected'"));
+                assert!(stdout.contains("未知的 lumio 操作：'unexpected'"));
             }) else {
                 return;
             };

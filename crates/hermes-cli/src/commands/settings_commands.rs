@@ -8,9 +8,9 @@ use hermes_tools::approval::{approval_state_from_env, ApprovalState};
 
 use super::{emit_command_output, AgentError, App, CommandResult};
 
-const APPROVALS_USAGE: &str = "Usage: /approvals [manual|off]";
-const AUTOPRUNE_USAGE: &str = "Usage: /autoprune [on|off|status]";
-const BATTERY_USAGE: &str = "Usage: /battery [on|off|status]";
+const APPROVALS_USAGE: &str = "用法：/approvals [manual|off]";
+const AUTOPRUNE_USAGE: &str = "用法：/autoprune [on|off|status]";
+const BATTERY_USAGE: &str = "用法：/battery [on|off|status]";
 
 fn reply(app: &mut App, text: String) -> Result<CommandResult, AgentError> {
     emit_command_output(app, text);
@@ -43,19 +43,19 @@ fn approvals_reply(home: &Path, requested: Option<&str>) -> String {
         Some(mode @ ("manual" | "off")) => mode,
         Some("smart") => {
             return format!(
-                "Smart approval is not available in this build: no model judges commands here. {}",
+                "此构建不支持智能批准：这里没有模型来判定命令。{}",
                 approval_state_text(approval_state_from_env())
             )
         }
         Some(_) => return APPROVALS_USAGE.to_string(),
     };
     if let Err(err) = set_user_config_value(home, "approvals.mode", requested) {
-        return format!("Failed to save approval mode: {err}");
+        return format!("保存批准模式失败：{err}");
     }
     let state = approval_state_from_env();
     if state.saved != requested {
         return format!(
-            "Approval mode remains {}; the requested value did not become effective.",
+            "批准模式仍为 {}；所请求的值未生效。",
             state.saved
         );
     }
@@ -66,22 +66,22 @@ fn approvals_reply(home: &Path, requested: Option<&str>) -> String {
 pub(super) fn approval_state_text(state: ApprovalState) -> String {
     let saved = match state.saved {
         "off" => "off",
-        "smart" => "smart (this build has no smart approver, so it is enforced as manual)",
+        "smart" => "smart（此构建没有智能批准器，按 manual 执行）",
         _ => "manual",
     };
     let session = if state.bypass_active {
-        "dangerous commands run without approval; hardline blocks still apply"
+        "危险命令无需批准即可运行；硬性拦截仍然生效"
     } else if state.saved == "off" {
-        "the saved off is not active, so dangerous commands still need approval. It applies only to attended local CLI and TUI sessions; cron, webhook, gateway and unattended runs stay protected"
+        "保存的 off 未生效，危险命令仍需批准。它只适用于有人值守的本地 CLI 和 TUI 会话；cron、webhook、网关和无人值守运行仍受保护"
     } else {
-        "dangerous commands need approval"
+        "危险命令需要批准"
     };
     let env = if state.env_override {
-        " HERMES_YOLO_MODE is set for this process and overrides the saved mode in attended sessions."
+        " 本进程已设置 HERMES_YOLO_MODE，在有人值守会话中覆盖保存的模式。"
     } else {
         ""
     };
-    format!("Saved approval mode for this profile: {saved}. In this session: {session}.{env}")
+    format!("此配置档案保存的批准模式：{saved}。本会话：{session}。{env}")
 }
 
 /// `/autoprune [on|off|status]`: shows or saves `sessions.auto_prune`.
@@ -109,33 +109,33 @@ fn autoprune_reply(home: &Path, requested: Option<&str>) -> String {
     let state = if on { "on" } else { "off" };
     let target = match requested {
         None | Some("" | "status") => {
-            let chosen = if setting.is_some() { "your setting" } else { "default" };
+            let chosen = if setting.is_some() { "你的设置" } else { "默认" };
             return format!(
-                "Auto-prune is {state} ({chosen}), retention {days} days. {AUTOPRUNE_USAGE}"
+                "自动清理为 {state}（{chosen}），保留 {days} 天。{AUTOPRUNE_USAGE}"
             );
         }
         Some("on" | "enable" | "yes") => true,
         Some("off" | "disable" | "no") => false,
         Some("later" | "snooze") => {
             return format!(
-                "This build never asks about auto-prune, so there is nothing to put off. Auto-prune is {state}."
+                "此构建从不询问自动清理，没有可推迟的事项。自动清理为 {state}。"
             )
         }
         Some(_) => return AUTOPRUNE_USAGE.to_string(),
     };
     let value = if target { "true" } else { "false" };
     if let Err(err) = set_user_config_value(home, "sessions.auto_prune", value) {
-        return format!("Failed to save auto-prune: {err}");
+        return format!("保存自动清理设置失败：{err}");
     }
     if config_setting("/sessions/auto_prune").and_then(|v| v.as_bool()) != Some(target) {
         return format!(
-            "Auto-prune remains {state}; the requested value did not become effective."
+            "自动清理仍为 {state}；所请求的值未生效。"
         );
     }
     if target {
-        format!("Auto-prune is on: at start-up, ended sessions inactive for more than {days} days are deleted.")
+        format!("自动清理已开启：启动时删除超过 {days} 天未活动的已结束会话。")
     } else {
-        "Auto-prune is off. `hermes sessions prune` still works any time.".to_string()
+        "自动清理已关闭。`hermes sessions prune` 仍可随时使用。".to_string()
     }
 }
 
@@ -157,19 +157,19 @@ fn battery_reply(home: &Path, requested: Option<&str>) -> String {
         Some("off") => false,
         Some("status") => {
             let state = if current { "on" } else { "off" };
-            return format!("Battery in the status bar: {state}. {}", battery_now());
+            return format!("状态栏电量：{state}。{}", battery_now());
         }
         Some(_) => return BATTERY_USAGE.to_string(),
     };
     crate::battery::set_visible(target);
     let saved = match set_user_config_value(home, "display.battery", &target.to_string()) {
         Ok(_) => String::new(),
-        Err(err) => format!(" It could not be saved for the next start: {err}"),
+        Err(err) => format!(" 无法保存供下次启动使用：{err}"),
     };
     if target {
-        format!("Battery in the status bar: on. {}{saved}", battery_now())
+        format!("状态栏电量：on。{}{saved}", battery_now())
     } else {
-        format!("Battery in the status bar: off.{saved}")
+        format!("状态栏电量：off。{saved}")
     }
 }
 
@@ -183,9 +183,9 @@ pub(super) fn battery_now_text(
     reading: Option<crate::battery::Reading>,
 ) -> String {
     match reading {
-        _ if !supported => "This platform has no battery reader, so nothing is shown.".to_string(),
-        Some(reading) => format!("Now: {}.", crate::battery::format(reading)),
-        None => "No battery found, so nothing is shown.".to_string(),
+        _ if !supported => "此平台没有电量读取器，不显示任何内容。".to_string(),
+        Some(reading) => format!("当前：{}。", crate::battery::format(reading)),
+        None => "未找到电池，不显示任何内容。".to_string(),
     }
 }
 
@@ -197,16 +197,16 @@ pub(super) fn handle_refine_command(
     if app.messages.is_empty() {
         return reply(
             app,
-            "Nothing to refine yet: the conversation is empty.".to_string(),
+            "暂无可复盘内容：对话为空。".to_string(),
         );
     }
     let focus = args.join(" ");
     drop(app.agent.spawn_refine_review(&app.messages, &focus));
     let focus = focus.trim();
     let text = if focus.is_empty() {
-        "Refining in the background: lessons from this conversation are saved to memory and skills when the review finishes.".to_string()
+        "正在后台复盘：复盘完成后，本次对话的经验将存入记忆和技能。".to_string()
     } else {
-        format!("Refining in the background, focused on: {focus}. Lessons are saved to memory and skills when the review finishes.")
+        format!("正在后台复盘，重点：{focus}。复盘完成后，经验将存入记忆和技能。")
     };
     reply(app, text)
 }

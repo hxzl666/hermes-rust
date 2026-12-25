@@ -758,7 +758,7 @@ fn handle_model_failover_command(
                 .get(1)
                 .ok_or_else(|| {
                     AgentError::Config(
-                        "Usage: /model failover set provider:model[,provider:model...]".to_string(),
+                        "用法：/model failover set provider:model[,provider:model...]".to_string(),
                     )
                 })?
                 .trim();
@@ -779,7 +779,7 @@ fn handle_model_failover_command(
         _ => {
             emit_command_output(
                 app,
-                "Usage: /model failover [status|set provider:model[,provider:model...]|clear]",
+                "用法：/model failover [status|set provider:model[,provider:model...]|clear]",
             );
         }
     }

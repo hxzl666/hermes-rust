@@ -22,7 +22,7 @@ fn portal_setup_auth_action() -> &'static str {
 async fn run_portal(cli: Cli, action: Option<String>) -> Result<(), AgentError> {
     match portal_action_kind(action.as_deref())? {
         PortalActionKind::Setup => {
-            println!("Nous Portal setup ({DEFAULT_NOUS_PORTAL_URL})");
+            println!("Nous Portal 设置（{DEFAULT_NOUS_PORTAL_URL}）");
             run_auth(
                 cli,
                 Some(portal_setup_auth_action().to_string()),
@@ -36,7 +36,7 @@ async fn run_portal(cli: Cli, action: Option<String>) -> Result<(), AgentError> 
             .await
         }
         PortalActionKind::Info => {
-            println!("Nous Portal info ({DEFAULT_NOUS_PORTAL_URL})");
+            println!("Nous Portal 信息（{DEFAULT_NOUS_PORTAL_URL}）");
             run_auth(
                 cli,
                 Some("status".to_string()),
@@ -201,17 +201,17 @@ where
                         entries.push(entry.clone());
                         save_auth_pool_store(&pool_path, &pool_store)?;
                         println!(
-                            "Added Nous OAuth credential (label='{}', id={}).",
+                            "已添加 Nous OAuth 凭证（label='{}', id={}）。",
                             entry.label, entry.id
                         );
-                        println!("Saved OAuth state: {}", auth_path.display());
+                        println!("已保存 OAuth 状态：{}", auth_path.display());
                         return Ok(());
                     }
                     "openai-codex" => {
                         let imported = discover_existing_openai_codex_oauth()?;
                         let state = if let Some(imported) = imported {
                             println!(
-                                "Detected existing OpenAI Codex OAuth session at {}.",
+                                "检测到 {} 处现有 OpenAI Codex OAuth 会话。",
                                 imported.source_path.display()
                             );
                             imported.state
@@ -252,17 +252,17 @@ where
                         entries.push(entry.clone());
                         save_auth_pool_store(&pool_path, &pool_store)?;
                         println!(
-                            "Added OpenAI Codex OAuth credential (label='{}', id={}).",
+                            "已添加 OpenAI Codex OAuth 凭证（label='{}', id={}）。",
                             entry.label, entry.id
                         );
-                        println!("Saved OAuth state: {}", auth_path.display());
+                        println!("已保存 OAuth 状态：{}", auth_path.display());
                         return Ok(());
                     }
                     "openai" => {
                         let imported = discover_existing_openai_oauth()?;
                         let state = if let Some(imported) = imported {
                             println!(
-                                "Detected existing OpenAI OAuth session at {}.",
+                                "检测到 {} 处现有 OpenAI OAuth 会话。",
                                 imported.source_path.display()
                             );
                             imported.state
@@ -303,17 +303,17 @@ where
                         entries.push(entry.clone());
                         save_auth_pool_store(&pool_path, &pool_store)?;
                         println!(
-                            "Added OpenAI OAuth credential (label='{}', id={}).",
+                            "已添加 OpenAI OAuth 凭证（label='{}', id={}）。",
                             entry.label, entry.id
                         );
-                        println!("Saved OAuth state: {}", auth_path.display());
+                        println!("已保存 OAuth 状态：{}", auth_path.display());
                         return Ok(());
                     }
                     "anthropic" => {
                         let imported = discover_existing_anthropic_oauth()?;
                         let (state, source_label) = if let Some(imported) = imported {
                             println!(
-                                "Detected existing Anthropic OAuth session at {}.",
+                                "检测到 {} 处现有 Anthropic OAuth 会话。",
                                 imported.source_path.display()
                             );
                             (imported.state, imported.source)
@@ -359,10 +359,10 @@ where
                         entries.push(entry.clone());
                         save_auth_pool_store(&pool_path, &pool_store)?;
                         println!(
-                            "Added Anthropic OAuth credential (label='{}', id={}).",
+                            "已添加 Anthropic OAuth 凭证（label='{}', id={}）。",
                             entry.label, entry.id
                         );
-                        println!("Saved OAuth state: {}", auth_path.display());
+                        println!("已保存 OAuth 状态：{}", auth_path.display());
                         return Ok(());
                     }
                     "qwen-oauth" => {
@@ -400,11 +400,11 @@ where
                         entries.push(entry.clone());
                         save_auth_pool_store(&pool_path, &pool_store)?;
                         println!(
-                            "Added Qwen OAuth credential (label='{}', id={}).",
+                            "已添加 Qwen OAuth 凭证（label='{}', id={}）。",
                             entry.label, entry.id
                         );
-                        println!("Qwen auth file: {}", creds.auth_file.display());
-                        println!("Saved OAuth state: {}", auth_path.display());
+                        println!("Qwen 认证文件：{}", creds.auth_file.display());
+                        println!("已保存 OAuth 状态：{}", auth_path.display());
                         return Ok(());
                     }
                     "google-gemini-cli" => {
@@ -449,13 +449,13 @@ where
                         entries.push(entry.clone());
                         save_auth_pool_store(&pool_path, &pool_store)?;
                         println!("{}", google_gemini_pool_add_message(&entry));
-                        println!("Google auth file: {}", creds.auth_file.display());
-                        println!("Saved OAuth state: {}", auth_path.display());
+                        println!("Google 认证文件：{}", creds.auth_file.display());
+                        println!("已保存 OAuth 状态：{}", auth_path.display());
                         return Ok(());
                     }
                     _ => {
                         println!(
-                            "OAuth flow is unavailable for provider '{}'; falling back to API key/manual token login.",
+                            "提供商 '{}' 不支持 OAuth 流程；回退到 API 密钥/手动 token 登录。",
                             provider
                         );
                         auth_type = "api_key".to_string();
@@ -496,18 +496,18 @@ where
                 })
                 .await?;
             println!(
-                "Added pooled credential for provider '{}' (label='{}', id={}).",
+                "已为提供商 '{}' 添加池化凭证（label='{}', id={}）。",
                 provider, entry.label, entry.id
             );
             return Ok(());
         }
         "list" => {
             if pool_store.providers.is_empty() {
-                println!("No pooled credentials configured.");
+                println!("未配置池化凭证。");
                 return Ok(());
             }
             if let Some(entries) = pool_store.providers.get(&provider) {
-                println!("{} ({} credentials):", provider, entries.len());
+                println!("{}（{} 个凭证）：", provider, entries.len());
                 for (idx, e) in entries.iter().enumerate() {
                     let exhausted = if e.last_status.as_deref() == Some("exhausted") {
                         " exhausted"
@@ -525,7 +525,7 @@ where
                 }
                 return Ok(());
             }
-            println!("No pooled credentials for provider '{}'.", provider);
+            println!("提供商 '{}' 没有池化凭证。", provider);
             return Ok(());
         }
         "remove" => {
@@ -536,7 +536,7 @@ where
             })?;
             let Some(entries) = pool_store.providers.get_mut(&provider) else {
                 return Err(AgentError::Config(format!(
-                    "No pooled credentials for provider '{}'",
+                    "提供商 '{}'",
                     provider
                 )));
             };
@@ -567,14 +567,14 @@ where
             }
             save_auth_pool_store(&pool_path, &pool_store)?;
             println!(
-                "Removed pooled credential for provider '{}' (label='{}', id={}).",
+                "已删除提供商 '{}' 的池化凭证（label='{}', id={}）。",
                 provider, removed.label, removed.id
             );
             return Ok(());
         }
         "reset" => {
             let Some(entries) = pool_store.providers.get_mut(&provider) else {
-                println!("No pooled credentials for provider '{}'.", provider);
+                println!("提供商 '{}' 没有池化凭证。", provider);
                 return Ok(());
             };
             let mut reset = 0usize;
@@ -588,7 +588,7 @@ where
             }
             save_auth_pool_store(&pool_path, &pool_store)?;
             println!(
-                "Reset status on {} pooled credential(s) for provider '{}'.",
+                "已重置 {} 个池化凭证的状态（提供商 '{}'）。",
                 reset, provider
             );
             return Ok(());
@@ -613,7 +613,7 @@ where
                 edit.save(&disk)
                     .map_err(|e| AgentError::Config(e.to_string()))?;
                 println!(
-                    "Telegram: token saved and platform enabled in {}",
+                    "Telegram：token 已保存，平台已在 {} 中启用",
                     cfg_path.display()
                 );
                 return Ok(());
@@ -649,7 +649,7 @@ where
                         Ok(pair) => pair,
                         Err(e) => {
                             println!(
-                                "Weixin QR login failed; falling back to manual token input: {}",
+                                "微信二维码登录失败；回退到手动输入 token：{}",
                                 e
                             );
                             let fallback_account_id = if let Some(v) = account_id_opt.take() {
@@ -699,7 +699,7 @@ where
                 edit.save(&disk)
                     .map_err(|e| AgentError::Config(e.to_string()))?;
                 println!(
-                    "Weixin: account_id/token saved and platform enabled in {}",
+                    "微信：account_id/token 已保存，平台已在 {} 中启用",
                     cfg_path.display()
                 );
                 return Ok(());
@@ -732,7 +732,7 @@ where
                         Ok(tuple) => tuple,
                         Err(e) => {
                             println!(
-                                "QQBot QR setup failed, falling back to manual credentials: {}",
+                                "QQBot 二维码设置失败，回退到手动凭证：{}",
                                 e
                             );
                             let app_id = qqbot_app_id_from_env_or_prompt(existing_app_id).await?;
@@ -777,7 +777,7 @@ where
                 edit.save(&disk)
                     .map_err(|e| AgentError::Config(e.to_string()))?;
                 println!(
-                    "QQBot: app_id/client_secret saved and platform enabled in {}",
+                    "QQBot：app_id/client_secret 已保存，平台已在 {} 中启用",
                     cfg_path.display()
                 );
                 return Ok(());
@@ -791,7 +791,7 @@ where
                 edit.save(&disk)
                     .map_err(|e| AgentError::Config(e.to_string()))?;
                 println!(
-                    "{}: config updated and platform enabled in {}",
+                    "{}：配置已更新，平台已在 {} 中启用",
                     platform_key,
                     cfg_path.display()
                 );
@@ -800,15 +800,15 @@ where
             if provider == "nous" {
                 let (_resolved, auth_path, _imported_existing, _state) =
                     resolve_or_fresh_login_nous(&manager, true).await?;
-                println!("Nous OAuth credential saved as provider 'nous'.");
-                println!("Saved OAuth state: {}", auth_path.display());
+                println!("Nous OAuth 凭证已保存为提供商 'nous'。");
+                println!("已保存 OAuth 状态：{}", auth_path.display());
                 return Ok(());
             }
             if provider == "openai-codex" {
                 let imported = discover_existing_openai_codex_oauth()?;
                 let state = if let Some(imported) = imported {
                     println!(
-                        "Detected existing OpenAI Codex OAuth session at {}.",
+                        "检测到 {} 处现有 OpenAI Codex OAuth 会话。",
                         imported.source_path.display()
                     );
                     imported.state
@@ -831,15 +831,15 @@ where
                         expires_at,
                     })
                     .await?;
-                println!("OpenAI Codex OAuth credential saved as provider 'openai-codex'.");
-                println!("Saved OAuth state: {}", auth_path.display());
+                println!("OpenAI Codex OAuth 凭证已保存为提供商 'openai-codex'。");
+                println!("已保存 OAuth 状态：{}", auth_path.display());
                 return Ok(());
             }
             if provider == "openai" {
                 let imported = discover_existing_openai_oauth()?;
                 let state = if let Some(imported) = imported {
                     println!(
-                        "Detected existing OpenAI OAuth session at {}.",
+                        "检测到 {} 处现有 OpenAI OAuth 会话。",
                         imported.source_path.display()
                     );
                     imported.state
@@ -862,15 +862,15 @@ where
                         expires_at,
                     })
                     .await?;
-                println!("OpenAI OAuth login complete; credential saved as provider 'openai'.");
-                println!("Saved OAuth state: {}", auth_path.display());
+                println!("OpenAI OAuth 登录完成；凭证已保存为提供商 'openai'。");
+                println!("已保存 OAuth 状态：{}", auth_path.display());
                 return Ok(());
             }
             if provider == "anthropic" {
                 let imported = discover_existing_anthropic_oauth()?;
                 let (state, source_label) = if let Some(imported) = imported {
                     println!(
-                        "Detected existing Anthropic OAuth session at {}.",
+                        "检测到 {} 处现有 Anthropic OAuth 会话。",
                         imported.source_path.display()
                     );
                     (imported.state, imported.source)
@@ -900,8 +900,8 @@ where
                         expires_at: parse_unix_millis_utc(expires_at_ms),
                     })
                     .await?;
-                println!("Anthropic OAuth credential saved as provider 'anthropic'.");
-                println!("Saved OAuth state: {}", auth_path.display());
+                println!("Anthropic OAuth 凭证已保存为提供商 'anthropic'。");
+                println!("已保存 OAuth 状态：{}", auth_path.display());
                 return Ok(());
             }
             if provider == "qwen-oauth" {
@@ -925,10 +925,10 @@ where
                     })
                     .await?;
                 println!(
-                    "Qwen OAuth credential imported from {} and stored as provider 'qwen-oauth'.",
+                    "Qwen OAuth 凭证已从 {} 导入并存为提供商 'qwen-oauth'。",
                     creds.auth_file.display()
                 );
-                println!("Saved OAuth state: {}", auth_path.display());
+                println!("已保存 OAuth 状态：{}", auth_path.display());
                 return Ok(());
             }
             if provider == "google-gemini-cli" {
@@ -956,10 +956,10 @@ where
                     })
                     .await?;
                 println!(
-                    "Google Gemini OAuth login complete; credential saved as provider 'google-gemini-cli'."
+                    "Google Gemini OAuth 登录完成；凭证已保存为提供商 'google-gemini-cli'。"
                 );
-                println!("Google auth file: {}", creds.auth_file.display());
-                println!("Saved OAuth state: {}", auth_path.display());
+                println!("Google 认证文件：{}", creds.auth_file.display());
+                println!("已保存 OAuth 状态：{}", auth_path.display());
                 return Ok(());
             }
             if provider == "copilot" || provider == "github-copilot" {
@@ -974,8 +974,8 @@ where
                         expires_at: None,
                     })
                     .await?;
-                println!("GitHub device login complete; credential saved as provider 'copilot'.");
-                println!("Ensure COPILOT_GITHUB_TOKEN is set for the agent (see printed instructions above).");
+                println!("GitHub 设备登录完成；凭证已保存为提供商 'copilot'。");
+                println!("请确保已为智能体设置 COPILOT_GITHUB_TOKEN（见上方打印的说明）。");
                 return Ok(());
             }
 
@@ -1006,7 +1006,7 @@ where
                 edit.save(&disk)
                     .map_err(|e| AgentError::Config(e.to_string()))?;
                 println!(
-                    "Telegram: token cleared and platform disabled in {}",
+                    "Telegram：token 已清除，平台已在 {} 中禁用",
                     cfg_path.display()
                 );
                 return Ok(());
@@ -1023,7 +1023,7 @@ where
                 edit.save(&disk)
                     .map_err(|e| AgentError::Config(e.to_string()))?;
                 println!(
-                    "Weixin: token cleared and platform disabled in {} (account file retained)",
+                    "微信：token 已清除，平台已在 {} 中禁用（账号文件保留）",
                     cfg_path.display()
                 );
                 return Ok(());
@@ -1040,7 +1040,7 @@ where
                 edit.save(&disk)
                     .map_err(|e| AgentError::Config(e.to_string()))?;
                 println!(
-                    "{}: disabled and token cleared in {}",
+                    "{}：已禁用，token 已在 {} 中清除",
                     platform_key,
                     cfg_path.display()
                 );
@@ -1051,7 +1051,7 @@ where
             if provider_supports_oauth(&provider) {
                 let _ = clear_provider_auth_state_async(&provider).await?;
             }
-            println!("{} (removed credential for provider: {})", msg, provider);
+            println!("{}（已删除提供商的凭证：{}）", msg, provider);
         }
         _ => {
             if provider == "all" || provider == "*" {
@@ -1149,7 +1149,7 @@ where
                 let (has_token, source) =
                     credential_source(env_present, store_present, auth_state_present);
                 println!(
-                    "Auth status: provider='{}', credential_present={}, source={}, oauth_state_present={}",
+                    "认证状态：provider='{}', credential_present={}, source={}, oauth_state_present={}",
                     provider, has_token, source, auth_state_present
                 );
                 return Ok(());
@@ -1172,13 +1172,13 @@ where
                         .unwrap_or_else(|| "unknown".to_string())
                 );
                 if let Some(token) = qwen_status.api_key.as_deref() {
-                    println!("Qwen OAuth token: {}", mask_secret(token));
+                    println!("Qwen OAuth token：{}", mask_secret(token));
                 }
                 if let Some(err) = qwen_status.error.as_deref() {
-                    println!("Qwen OAuth detail: {}", err);
+                    println!("Qwen OAuth 详情：{}", err);
                 }
                 println!(
-                    "Auth status: provider='{}', credential_present={}, source={}, oauth_state_present={}",
+                    "认证状态：provider='{}', credential_present={}, source={}, oauth_state_present={}",
                     provider, has_token, source, auth_state_present
                 );
                 return Ok(());
@@ -1201,19 +1201,19 @@ where
                         .unwrap_or_else(|| "unknown".to_string())
                 );
                 if let Some(email) = google_status.email.as_deref() {
-                    println!("Google account: {}", email);
+                    println!("Google 账号：{}", email);
                 }
                 if let Some(project_id) = google_status.project_id.as_deref() {
-                    println!("Google project_id: {}", project_id);
+                    println!("Google project_id：{}", project_id);
                 }
                 if let Some(token) = google_status.api_key.as_deref() {
-                    println!("Google OAuth token: {}", mask_secret(token));
+                    println!("Google OAuth token：{}", mask_secret(token));
                 }
                 if let Some(err) = google_status.error.as_deref() {
-                    println!("Google OAuth detail: {}", err);
+                    println!("Google OAuth 详情：{}", err);
                 }
                 println!(
-                    "Auth status: provider='{}', credential_present={}, source={}, oauth_state_present={}",
+                    "认证状态：provider='{}', credential_present={}, source={}, oauth_state_present={}",
                     provider, has_token, source, auth_state_present
                 );
                 return Ok(());
@@ -1235,13 +1235,13 @@ where
                         .unwrap_or_else(|| "unknown".to_string())
                 );
                 if let Some(token) = anthropic_status.api_key.as_deref() {
-                    println!("Anthropic OAuth token: {}", mask_secret(token));
+                    println!("Anthropic OAuth token：{}", mask_secret(token));
                 }
                 if let Some(err) = anthropic_status.error.as_deref() {
-                    println!("Anthropic OAuth detail: {}", err);
+                    println!("Anthropic OAuth 详情：{}", err);
                 }
                 println!(
-                    "Auth status: provider='{}', credential_present={}, source={}, oauth_state_present={}",
+                    "认证状态：provider='{}', credential_present={}, source={}, oauth_state_present={}",
                     provider, has_token, source, auth_state_present
                 );
                 return Ok(());
@@ -1256,7 +1256,7 @@ where
             let (has_token, source) =
                 credential_source(env_present, store_present, auth_state_present);
             println!(
-                "Auth status: provider='{}', credential_present={}, source={}, oauth_state_present={}",
+                "认证状态：provider='{}', credential_present={}, source={}, oauth_state_present={}",
                 provider, has_token, source, auth_state_present
             );
         }
@@ -1278,11 +1278,11 @@ async fn run_secrets(
     match action.as_deref().unwrap_or("list") {
         "list" | "status" => {
             let providers = store.list_providers().await;
-            println!("Secret vault: {}", path.display());
+            println!("密钥保险库：{}", path.display());
             if providers.is_empty() {
-                println!("  (empty)");
+                println!("  （空）");
             } else {
-                println!("Stored providers ({}):", providers.len());
+                println!("已存储的提供商（{}）：", providers.len());
                 for p in providers {
                     if let Some(env_var) = provider_env_var(&p) {
                         println!("  - {p} (env: {env_var})");
@@ -1291,7 +1291,7 @@ async fn run_secrets(
                     }
                 }
             }
-            println!("Tip: runtime automatically hydrates env vars from this vault.");
+            println!("提示：运行时会自动从此保险库加载环境变量。");
         }
         "set" => {
             let provider_input = provider.ok_or_else(|| {
@@ -1316,11 +1316,11 @@ async fn run_secrets(
                 })
                 .await?;
             println!(
-                "Saved secret for provider '{provider}' in {}",
+                "已将提供商 '{provider}' 的密钥保存到 {}",
                 path.display()
             );
             if let Some(env_var) = provider_env_var(&provider) {
-                println!("Mapped runtime env: {env_var}");
+                println!("已映射运行时环境变量：{env_var}");
             }
         }
         "get" => {
@@ -1343,7 +1343,7 @@ async fn run_secrets(
                     println!("{}", mask_secret(&secret));
                 }
                 if stored_provider != provider {
-                    println!("(resolved via provider alias '{}')", stored_provider);
+                    println!("（通过提供商别名 '{}' 解析）", stored_provider);
                 }
             } else {
                 return Err(AgentError::Config(format!(
@@ -1367,9 +1367,9 @@ async fn run_secrets(
                 }
             }
             if removed {
-                println!("Removed secret for provider '{}'.", provider);
+                println!("已删除提供商 '{}' 的密钥。", provider);
             } else {
-                println!("No secret found for provider '{}'.", provider);
+                println!("未找到提供商 '{}' 的密钥。", provider);
             }
         }
         other => {

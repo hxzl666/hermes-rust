@@ -133,7 +133,7 @@ async fn journey_reads_local_decisions_and_forwards_graph_diagnostics() {
         (&["snapshots"][..], "No snapshots found in"),
         (
             &["timetravel", "goto"][..],
-            "Usage: /timetravel goto <snapshot-name>",
+            "用法：/timetravel goto <snapshot-name>",
         ),
     ] {
         let output = command_output(&mut app, "/journey", args).await;

@@ -513,7 +513,7 @@ fn an_unknown_gateway_action_names_migrate() {
     let output = run_child(entrypoint_command(["gateway", "bogus"], root.path()));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("Unknown gateway action: bogus.")
+        stdout.contains("未知的网关操作：bogus.")
             && stdout.contains("'migrate-legacy' or 'migrate --multiplex'"),
         "{stdout}"
     );

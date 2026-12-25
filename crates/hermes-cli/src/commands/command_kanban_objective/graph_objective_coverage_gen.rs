@@ -40,7 +40,7 @@ mod commands {
                 #[test]
                 fn wait_request_reports_usage_when_an_argument_is_missing() {
                     let target_usage = concat!(
-                        "Usage: /objective wait <pid|session_id|session:<id>|--session <id>",
+                        "用法：/objective wait <pid|session_id|session:<id>|--session <id>",
                         "|--seconds <n>|for <n>s> [reason...]"
                     );
                     let cases: &[(&[&str], &str)] = &[
@@ -48,19 +48,19 @@ mod commands {
                         (&["wait", " \t "], target_usage),
                         (
                             &["wait", "--session"],
-                            "Usage: /objective wait --session <session_id> [reason...]",
+                            "用法：/objective wait --session <session_id> [reason...]",
                         ),
                         (
                             &["wait", "session", "  "],
-                            "Usage: /objective wait --session <session_id> [reason...]",
+                            "用法：/objective wait --session <session_id> [reason...]",
                         ),
                         (
                             &["wait", "--seconds"],
-                            "Usage: /objective wait --seconds <seconds> [reason...]",
+                            "用法：/objective wait --seconds <seconds> [reason...]",
                         ),
                         (
                             &["wait", "for", "  "],
-                            "Usage: /objective wait --seconds <seconds> [reason...]",
+                            "用法：/objective wait --seconds <seconds> [reason...]",
                         ),
                     ];
                     for &(args, expected) in cases {

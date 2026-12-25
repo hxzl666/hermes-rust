@@ -171,7 +171,7 @@ mod tests {
             .expect_err("external plugin commands should be rejected");
         assert!(err
             .to_string()
-            .contains("Python plugin command dispatch is disabled"));
+            .contains("已禁用 Python 插件命令分发"));
     }
 
     fn tar_gz_entry_names(path: &Path) -> Vec<String> {
@@ -721,7 +721,7 @@ mod tests {
         assert_eq!(result, CommandResult::Handled);
         assert_eq!(app.current_model, before_model);
         let text = latest_ui_assistant_text(&app);
-        assert!(text.contains("Usage: /moa <prompt>"));
+        assert!(text.contains("用法：/moa <prompt>"));
         assert!(text.contains("Use /model to switch"));
     }
 
@@ -940,7 +940,7 @@ note the fixtures"));
 
         let empty = handle_slash_command(&mut app, "/hatch", &[" "]).await.unwrap();
         assert_eq!(empty, CommandResult::Handled);
-        assert!(latest_ui_assistant_text(&app).starts_with("Usage: /hatch"));
+        assert!(latest_ui_assistant_text(&app).starts_with("用法：/hatch"));
         assert_eq!(app.pending_system_note_count(), 0);
         assert!(!pet_file.exists());
 
@@ -979,7 +979,7 @@ note the fixtures"));
         ];
 
         handle_slash_command(&mut app, "/undo", &["0"]).await.unwrap();
-        assert!(latest_ui_assistant_text(&app).starts_with("Usage: /undo"));
+        assert!(latest_ui_assistant_text(&app).starts_with("用法：/undo"));
         assert_eq!(app.messages.len(), 5);
         assert_eq!(app.take_pending_input_prefill(), None);
 
@@ -1343,8 +1343,8 @@ note the fixtures"));
                 &["get", "unused"],
                 "Key 'unused' not found in configuration.",
             ),
-            (&["get"], "Usage: /config get <key>"),
-            (&["set", "personality"], "Usage: /config set <key> <value>"),
+            (&["get"], "用法：/config get <key>"),
+            (&["set", "personality"], "用法：/config set <key> <value>"),
             (
                 &["set", "personality", "concise"],
                 "Set personality = concise",
@@ -1427,7 +1427,7 @@ note the fixtures"));
             assert_eq!(result, CommandResult::Handled);
             assert_eq!(
                 latest_ui_assistant_text(&app),
-                "Usage: /tools [list] [filter] | /tools enable <name> | /tools disable <name>"
+                "用法：/tools [list] [filter] | /tools enable <name> | /tools disable <name>"
             );
         }
         assert!(!path.exists());

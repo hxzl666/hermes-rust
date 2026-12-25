@@ -13,7 +13,7 @@ fn cosign(dir: &Path, body: &str) -> PathBuf {
     script(
         dir,
         "cosign",
-        &format!("[ \"$1\" = version ] && {{ echo 'GitVersion:    v3.1.6'; exit 0; }}\n{body}"),
+        &format!("[ \"$1\" = version ] && {{ echo 'GitVersion:   v3.1.6'; exit 0; }}\n{body}"),
     )
 }
 
@@ -56,15 +56,15 @@ async fn apply_installs_a_verified_release_atomically_and_keeps_a_rollback_copy(
 
     let report = updater(&server, cosign).apply(&exe).await.unwrap();
     for expected in [
-        "Updated Reformed Agent v1.4.2 to v1.5.0",
-        "hermes-agent-ultra.previous; to roll back",
-        "Running gateways and sessions keep using the old binary until they are restarted",
-        "hermes is a separate file and was not updated",
+        "已将 Reformed Agent v1.4.2 更新到 v1.5.0",
+        "hermes-agent-ultra.previous； 回滚时",
+        "正在运行的网关和会话在重启前",
+        "hermes 是独立文件，未被更新",
     ] {
         assert!(report.contains(expected), "{expected}: {report}");
     }
     assert!(
-        !report.contains("hermes-ultra is a separate file"),
+        !report.contains("hermes-ultra 是独立文件"),
         "{report}"
     );
     assert_eq!(std::fs::read(&exe).unwrap(), NEW);
@@ -119,32 +119,32 @@ async fn apply_installs_nothing_unless_signature_and_checksum_both_verify() {
         (
             release_files(archive.clone(), sums(&archive)),
             reject,
-            "SHA256SUMS is not signed by yungSNAT/reformed-agent's release workflow for v1.5.0",
+            "SHA256SUMS 不是由 yungSNAT/reformed-agent 针对 v1.5.0 的 release 工作流签名的",
         ),
         (
             release_files(archive.clone(), sums(&archive)),
             tools.path().to_path_buf(),
-            "could not run",
+            "无法运行",
         ),
         (
             release_files(tampered, sums(&archive)),
             accept.clone(),
-            "does not match SHA256SUMS",
+            "与 SHA256SUMS 不匹配",
         ),
         (
             release_files(archive.clone(), wrong_sums),
             accept.clone(),
-            "does not match SHA256SUMS",
+            "与 SHA256SUMS 不匹配",
         ),
         (
             release_files(archive.clone(), other_sums),
             accept.clone(),
-            "is not listed in SHA256SUMS",
+            "未列在 SHA256SUMS 中",
         ),
         (
             release_files(b"not gzip".to_vec(), sums(b"not gzip")),
             accept.clone(),
-            "archive is damaged",
+            "release 压缩包已损坏",
         ),
     ] {
         let server = serve("v1.5.0", false, files).await;
@@ -153,7 +153,7 @@ async fn apply_installs_nothing_unless_signature_and_checksum_both_verify() {
         assert!(message.contains(expected), "{message}");
         assert_eq!(listing(dir.path()), ["hermes-agent-ultra"], "{message}");
         assert_eq!(std::fs::read(&exe).unwrap(), OLD);
-        if expected.contains("not signed") || expected == "could not run" {
+        if expected.contains("不是由") || expected == "无法运行" {
             // The signature is checked before the archive is asked for.
             let requests = server.received_requests().await.unwrap();
             assert!(
@@ -172,7 +172,7 @@ async fn a_failed_step_leaves_the_old_binary_in_place() {
     failing.rename = |_, _| Err(std::io::Error::other("simulated rename failure"));
     let message = refusal(failing.apply(&exe).await);
     assert!(
-        message.contains("could not move the new binary into place (simulated"),
+        message.contains("无法将新二进制移到目标位置（simulated"),
         "{message}"
     );
     assert_eq!(std::fs::read(&exe).unwrap(), OLD);
@@ -195,7 +195,7 @@ async fn a_failed_step_leaves_the_old_binary_in_place() {
     std::fs::create_dir(previous(&dir)).unwrap();
     let message = refusal(updater(&server, cosign).apply(&exe).await);
     assert!(
-        message.contains("could not keep a rollback copy at"),
+        message.contains("无法在"),
         "{message}"
     );
     assert_eq!(std::fs::read(&exe).unwrap(), OLD);
@@ -215,7 +215,7 @@ async fn two_concurrent_updates_run_one_and_refuse_the_other() {
     let refusals: Vec<&String> = results.iter().filter_map(|r| r.as_ref().err()).collect();
     assert_eq!(refusals.len(), 1, "{results:?}");
     assert!(
-        refusals[0].contains("another update is running")
+        refusals[0].contains("另一个更新正在运行")
             && refusals[0].contains(".hermes-update.lock"),
         "{results:?}"
     );
@@ -236,7 +236,7 @@ async fn a_later_update_from_the_replaced_binary_keeps_the_first_rollback_copy()
     updater(&server, cosign.clone()).apply(&exe).await.unwrap();
     let message = refusal(updater(&server, cosign).apply(&exe).await);
     assert!(
-        message.contains("is no longer the v1.4.2 binary that is running"),
+        message.contains("已不是正在运行的 v1.4.2 二进制"),
         "{message}"
     );
     assert_eq!(std::fs::read(&exe).unwrap(), NEW);
@@ -253,7 +253,7 @@ async fn a_symlink_at_the_rollback_path_is_refused_not_followed() {
     std::os::unix::fs::symlink(&victim, previous(&dir)).unwrap();
 
     let message = refusal(updater(&server, cosign).apply(&exe).await);
-    assert!(message.contains("is a symbolic link"), "{message}");
+    assert!(message.contains("是符号链接"), "{message}");
     assert_eq!(std::fs::read(&victim).unwrap(), b"someone else's file");
     assert_eq!(std::fs::read(&exe).unwrap(), OLD);
     assert!(std::fs::symlink_metadata(previous(&dir))
@@ -283,7 +283,7 @@ async fn files_changed_on_disk_after_verification_change_nothing_installed() {
     let (_dir, exe) = installed();
     let report = updater(&server, cosign).apply(&exe).await.unwrap();
     assert!(
-        report.contains("Updated Reformed Agent v1.4.2 to v1.5.0"),
+        report.contains("已将 Reformed Agent v1.4.2 更新到 v1.5.0"),
         "{report}"
     );
     assert_eq!(std::fs::read(&exe).unwrap(), NEW);
@@ -299,7 +299,7 @@ async fn a_busy_executable_retries_only_before_launch_and_within_the_original_de
     let err = verify::run(command(), Duration::from_millis(1))
         .await
         .unwrap_err();
-    assert!(err.contains("did not finish"), "{err}");
+    assert!(err.contains("未在"), "{err}");
     let (out, ()) = tokio::join!(verify::run(command(), Duration::from_secs(2)), async {
         tokio::time::sleep(Duration::from_millis(8)).await;
         drop(writer);
@@ -310,14 +310,14 @@ async fn a_busy_executable_retries_only_before_launch_and_within_the_original_de
 #[tokio::test]
 async fn the_new_binary_must_start_and_report_the_new_version_before_the_swap() {
     for (binary, expected) in [
-        (&b"#!/bin/sh\nexit 3\n"[..], "the new binary exited with"),
+        (&b"#!/bin/sh\nexit 3\n"[..], "新二进制退出状态"),
         (
             &b"#!/bin/sh\necho 'hermes-agent-ultra 1.4.9'\n"[..],
             "hermes-agent-ultra 1.4.9",
         ),
         (
             &b"#!/bin/sh\nexec sleep 60\n"[..],
-            "the new binary did not finish within",
+            "新二进制未在",
         ),
     ] {
         let (server, _tools, cosign) = release(binary).await;
@@ -345,7 +345,7 @@ async fn a_cosign_that_hangs_is_stopped_and_nothing_is_installed() {
     let hang = cosign(tools.path(), "exec sleep 60");
     let (dir, exe) = installed();
     let message = refusal(updater(&server, hang).apply(&exe).await);
-    assert!(message.contains("did not finish within"), "{message}");
+    assert!(message.contains("未在"), "{message}");
     assert_eq!(std::fs::read(&exe).unwrap(), OLD);
     assert_eq!(listing(dir.path()), ["hermes-agent-ultra"]);
 }
@@ -421,14 +421,14 @@ fn versioned_cosign(dir: &Path, version_body: &str) -> PathBuf {
 async fn a_cosign_without_the_signature_fix_is_refused_before_it_verifies() {
     let (server, _tools, _cosign) = release(NEW).await;
     for version_body in [
-        "echo 'GitVersion:    v3.1.2'",
-        "echo 'GitVersion:    v3.0.0'",
-        "echo 'GitVersion:    v2.6.4'",
-        "echo 'GitVersion:    v1.13.6'",
-        "echo 'GitVersion:    v3.1.3-rc.1'",
-        "echo 'GitVersion:    devel'",
-        "echo 'GitVersion:    v3.1'",
-        "echo 'GitVersion:    v4.0.0'; exit 1",
+        "echo 'GitVersion:   v3.1.2'",
+        "echo 'GitVersion:   v3.0.0'",
+        "echo 'GitVersion:   v2.6.4'",
+        "echo 'GitVersion:   v1.13.6'",
+        "echo 'GitVersion:   v3.1.3-rc.1'",
+        "echo 'GitVersion:   devel'",
+        "echo 'GitVersion:   v3.1'",
+        "echo 'GitVersion:   v4.0.0'; exit 1",
         "echo 'cosign is installed'",
         "exit 0",
     ] {
@@ -437,7 +437,7 @@ async fn a_cosign_without_the_signature_fix_is_refused_before_it_verifies() {
         let (dir, exe) = installed();
         let message = refusal(updater(&server, cosign).apply(&exe).await);
         assert!(
-            message.contains("Update cosign"),
+            message.contains("请更新 cosign"),
             "{version_body}: {message}"
         );
         assert!(
@@ -462,13 +462,13 @@ async fn a_cosign_without_the_signature_fix_is_refused_before_it_verifies() {
 async fn a_cosign_with_the_signature_fix_is_run() {
     let (server, _tools, _cosign) = release(NEW).await;
     for version_body in [
-        "echo 'GitVersion:    v3.1.3'",
-        "echo 'GitVersion:    v3.1.10'",
-        "echo 'GitVersion:    3.2.0'",
-        "echo 'GitVersion:    v4.0.0'",
-        "echo 'GitVersion:    v2.6.5'",
-        "echo 'GitVersion:    v2.10.0'",
-        "echo 'cosign: a tool for signing'; echo 'GitVersion:    v3.1.6'",
+        "echo 'GitVersion:   v3.1.3'",
+        "echo 'GitVersion:   v3.1.10'",
+        "echo 'GitVersion:   3.2.0'",
+        "echo 'GitVersion:   v4.0.0'",
+        "echo 'GitVersion:   v2.6.5'",
+        "echo 'GitVersion:   v2.10.0'",
+        "echo 'cosign: a tool for signing'; echo 'GitVersion:   v3.1.6'",
     ] {
         let tools = tempfile::tempdir().unwrap();
         let cosign = versioned_cosign(tools.path(), version_body);

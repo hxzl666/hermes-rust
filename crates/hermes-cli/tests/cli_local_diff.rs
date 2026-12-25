@@ -78,7 +78,7 @@ async fn oneshot_diff_reads_the_terminal_workspace_and_reports_dispatch_errors()
 
     let usage = run_diff(sandbox.path(), &workspace, "/diff session").await;
     assert!(
-        usage.contains("Usage: /diff [staged|all] [--stat] [path...]"),
+        usage.contains("用法：/diff [staged|all] [--stat] [path...]"),
         "{usage}"
     );
 

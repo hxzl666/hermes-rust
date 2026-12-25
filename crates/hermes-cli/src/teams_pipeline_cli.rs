@@ -90,7 +90,7 @@ fn cmd_list(options: &TeamsPipelineCliOptions) -> Result<(), AgentError> {
     } else {
         options.limit
     };
-    println!("\n{} Teams pipeline job(s):\n", jobs.len().min(limit));
+    println!("\n{} 个 Teams 管道任务：\n", jobs.len().min(limit));
     for job in jobs.into_iter().take(limit) {
         let job_id = job.get("job_id").and_then(Value::as_str).unwrap_or("-");
         let status = job.get("status").and_then(Value::as_str).unwrap_or("-");
@@ -177,11 +177,11 @@ async fn cmd_subscriptions(_options: &TeamsPipelineCliOptions) -> Result<(), Age
         .await
         .map_err(agent_error)?;
     if subscriptions.is_empty() {
-        println!("No Microsoft Graph subscriptions found.");
+        println!("未找到 Microsoft Graph 订阅。");
         return Ok(());
     }
     println!(
-        "\n{} Microsoft Graph subscription(s):\n",
+        "\n{} 个 Microsoft Graph 订阅：\n",
         subscriptions.len()
     );
     for subscription in subscriptions {

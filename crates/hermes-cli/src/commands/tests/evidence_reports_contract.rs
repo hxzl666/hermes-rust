@@ -101,7 +101,7 @@ async fn session_usage_and_compaction_commands_report_runtime_state() {
     }
     for (args, expected) in [
         (&[][..], "ContextLattice governance: advisory."),
-        (&["governance"], "Usage: `/autocompact governance"),
+        (&["governance"], "用法：`/autocompact governance"),
         (&["governance", "STRICT"], "mode set to `enforce`"),
         (&["status"], "ContextLattice governance: enforce."),
         (&["governance", "typo"], "Unknown governance mode 'typo'"),
@@ -189,7 +189,7 @@ async fn studio_verifies_replay_logs_and_diffs_export_hash_sets() {
     let usage = command_output(&mut app, "/studio", &["replay", "diff", a_arg]).await;
     assert_eq!(
         usage,
-        "Usage: /studio replay diff <export_a.json> <export_b.json>"
+        "用法：/studio replay diff <export_a.json> <export_b.json>"
     );
 }
 

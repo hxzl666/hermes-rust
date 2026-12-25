@@ -213,7 +213,7 @@ async fn handle_cli_skills_reset_without_name_errors() {
     if blocked {
         assert!(msg.contains("blocked by skills tier"));
     } else {
-        assert!(msg.contains("Missing skill name"));
+        assert!(msg.contains("缺少技能名称"));
     }
 }
 
@@ -234,7 +234,7 @@ async fn handle_cli_skills_uninstall_without_name_errors() {
     if blocked {
         assert!(msg.contains("blocked by skills tier"));
     } else {
-        assert!(msg.contains("Missing skill name"));
+        assert!(msg.contains("缺少技能名称"));
     }
 }
 
@@ -255,7 +255,7 @@ async fn handle_cli_skills_subscribe_without_source_errors() {
     if blocked {
         assert!(msg.contains("blocked by skills tier"));
     } else {
-        assert!(msg.contains("Missing source"));
+        assert!(msg.contains("缺少来源"));
     }
 }
 
@@ -280,7 +280,7 @@ async fn cli_skill_config_persists_values_and_reports_write_errors() {
     let missing_name = config(None, None).await.unwrap_err();
     assert!(matches!(
         missing_name,
-        hermes_core::AgentError::Config(message) if message.contains("Missing skill name")
+        hermes_core::AgentError::Config(message) if message.contains("缺少技能名称")
     ));
 
     let skills = hermes_config::hermes_home().join("skills");
@@ -363,7 +363,7 @@ async fn skills_snapshot_round_trips_a_local_tree_and_reports_archive_errors() {
     assert!(!skills.exists());
     std::env::set_var("HERMES_SKILLS_EXECUTION_TIER", "open");
     let missing = snapshot(Some("import"), None).await.unwrap_err();
-    assert!(missing.to_string().contains("Missing snapshot path"));
+    assert!(missing.to_string().contains("缺少快照路径"));
     let absent_path = home.join("absent.tar.gz");
     let absent = snapshot(Some("import"), absent_path.to_str())
         .await
@@ -407,5 +407,5 @@ async fn skills_snapshot_round_trips_a_local_tree_and_reports_archive_errors() {
     )
     .await
     .unwrap_err();
-    assert!(missing_tap.to_string().contains("Missing tap URL"));
+    assert!(missing_tap.to_string().contains("缺少tap 地址"));
 }

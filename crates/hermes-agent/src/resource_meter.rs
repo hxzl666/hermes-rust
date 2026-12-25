@@ -62,14 +62,10 @@ impl TurnResourceMeter {
             return None;
         }
         let secs = self.elapsed_ms as f64 / 1000.0;
-        let tool_word = if self.tool_calls == 1 {
-            "tool"
-        } else {
-            "tools"
-        };
+        let tool_word = "次工具调用";
         if self.cached_tokens > 0 {
             Some(format!(
-                "[meter] {} in / {} out ({} cached) | {} {} | {:.1}s",
+                "[计量] 输入 {} / 输出 {}（缓存 {}）| {} {} | {:.1} 秒",
                 self.input_tokens,
                 self.output_tokens,
                 self.cached_tokens,
@@ -79,7 +75,7 @@ impl TurnResourceMeter {
             ))
         } else {
             Some(format!(
-                "[meter] {} in / {} out | {} {} | {:.1}s",
+                "[计量] 输入 {} / 输出 {} | {} {} | {:.1} 秒",
                 self.input_tokens, self.output_tokens, self.tool_calls, tool_word, secs
             ))
         }

@@ -5,7 +5,7 @@ fn report_uncompiled_gateway_adapters_with(
     for (platform, _) in config.platforms.iter().filter(|(_, c)| c.enabled) {
         if let Some(feature) = missing_feature(platform) {
             println!(
-                "{platform} is enabled but this binary was built without `{feature}`; skipping adapter registration."
+                "{platform} 已启用，但此二进制构建时未包含 `{feature}`；跳过适配器注册。"
             );
         }
     }
@@ -44,7 +44,7 @@ fn log_adapter_init_result<A, E: std::fmt::Display>(
     match result {
         Ok(adapter) => Some(adapter),
         Err(e) => {
-            println!("{label} enabled but failed to initialize: {e}");
+            println!("{label} 已启用但初始化失败：{e}");
             None
         }
     }

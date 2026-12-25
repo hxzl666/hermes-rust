@@ -125,7 +125,7 @@
 
         let usage = handle_queue_command(&mut app, &[]).expect("queue usage");
         assert_eq!(usage, CommandResult::Handled);
-        assert!(latest_ui_assistant_text(&app).contains("Usage: /queue <prompt>"));
+        assert!(latest_ui_assistant_text(&app).contains("用法：/queue <prompt>"));
 
         let status = handle_queue_command(&mut app, &["status"]).expect("queue status");
         assert_eq!(status, CommandResult::Handled);
@@ -653,7 +653,7 @@
 
         let result = handle_image_command(&mut app, &[" "]).expect("blank image path");
         assert_eq!(result, CommandResult::Handled);
-        assert!(latest_ui_assistant_text(&app).contains("Usage: /image <path> | /image clear"));
+        assert!(latest_ui_assistant_text(&app).contains("用法：/image <path> | /image clear"));
         assert_eq!(app.pending_image_hint(), Some(missing));
 
         let existing = tmp.path().join("fixture image.png");
@@ -758,10 +758,10 @@
         let mut app = build_test_app_with_stream(tmp.path()).await;
 
         for (cmd, args, usage) in [
-            ("/plan", &["caps", "unknown"][..], "Usage: /plan caps ["),
-            ("/graph", &["help"], "Usage: /graph ["),
-            ("/plan", &["depth", "unknown"], "Usage: /plan depth ["),
-            ("/graph", &["unknown"], "Usage: /graph ["),
+            ("/plan", &["caps", "unknown"][..], "用法：/plan caps ["),
+            ("/graph", &["help"], "用法：/graph ["),
+            ("/plan", &["depth", "unknown"], "用法：/plan depth ["),
+            ("/graph", &["unknown"], "用法：/graph ["),
         ] {
             let before = app.ui_messages.len();
             let result = handle_slash_command(&mut app, cmd, args)
@@ -786,7 +786,7 @@
         let mut app = build_test_app_with_stream(&hermes_config::hermes_home()).await;
         for (action, expected) in [
             ("status", "Kanban board:"),
-            ("SpEcIfY", "Usage: kanban specify <task-id>"),
+            ("SpEcIfY", "用法：kanban specify <task-id>"),
         ] {
             let result = handle_slash_command(&mut app, "/kanban", &[action])
                 .await
@@ -839,10 +839,10 @@
             ),
             (
                 "help",
-                "Usage: /lsp [status|refresh]\n  status   show code-index + LSP context configuration\n  \
+                "用法：/lsp [status|refresh]\n  status   show code-index + LSP context configuration\n  \
                  refresh  explain how to trigger a fresh index pass",
             ),
-            ("unknown", "Usage: /lsp [status|refresh]"),
+            ("unknown", "用法：/lsp [status|refresh]"),
         ] {
             let before = app.ui_messages.len();
             let result = handle_slash_command(&mut app, "/lsp", &[subcommand])

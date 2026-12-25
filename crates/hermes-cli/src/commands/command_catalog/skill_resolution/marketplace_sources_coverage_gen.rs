@@ -77,7 +77,7 @@ async fn resolve_official_skill_source_empty_identifier_errors() {
         .await
         .unwrap_err();
     let msg = config_message(err);
-    assert!(msg.contains("Missing official skill identifier"), "{}", msg);
+    assert!(msg.contains("缺少官方技能标识符"), "{}", msg);
 }
 
 #[tokio::test]
@@ -87,7 +87,7 @@ async fn resolve_official_skill_source_blank_after_prefix_errors() {
         .await
         .unwrap_err();
     let msg = config_message(err);
-    assert!(msg.contains("Missing official skill identifier"), "{}", msg);
+    assert!(msg.contains("缺少官方技能标识符"), "{}", msg);
 }
 
 struct OfficialCatalogFixture;
@@ -179,7 +179,7 @@ async fn resolve_skills_sh_source_empty_identifier_errors() {
     let client = reqwest::Client::new();
     let err = resolve_skills_sh_source(&client, " / ").await.unwrap_err();
     let msg = config_message(err);
-    assert_eq!(msg, "Missing skills.sh skill identifier.");
+    assert_eq!(msg, "缺少skills.sh 技能标识符。");
 }
 
 struct SkillsShTapFixture;
@@ -532,7 +532,7 @@ async fn skills_sh_search_filters_and_preserves_the_first_result_for_each_identi
         .and(header("accept", "application/json"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "skills": [
-                {"id": " ", "name": "Missing identifier"},
+                {"id": " ", "name": "缺少标识符"},
                 {"id": " field/notes/birds ", "name": " Bird notes "},
                 {"id": "field/notes/birds", "name": "Duplicate"},
                 {"id": "field/notes/weather", "name": " "},
@@ -609,7 +609,7 @@ async fn official_skill_resolution_falls_through_when_index_dir_is_absent_from_t
             "skills": [{
                 "identifier": "official/ghost-skill",
                 "name": "ghost-skill",
-                "description": "Missing from tree",
+                "description": "缺少from tree",
                 "source": "official",
                 "path": "skills/nonexistent-dir"
             }]

@@ -118,8 +118,8 @@ where
             expires_at,
         })
         .await?;
-    println!("{label} fresh login complete; credential saved as provider '{provider}'.");
-    println!("Saved OAuth state: {}", auth_path.display());
+    println!("{label} 重新登录完成；凭证已保存为提供商 '{provider}'。");
+    println!("已保存 OAuth 状态：{}", auth_path.display());
     Ok(())
 }
 
@@ -225,7 +225,7 @@ fn exit_on_run_limit(stop: Option<(i32, String)>) {
 /// run it without them.
 fn refuse_run_limits(limits: hermes_cli::cli::RunLimitArgs, why: &str) {
     if limits.any() {
-        eprintln!("Error: --max-turns and --max-cost {why}.");
+        eprintln!("错误：--max-turns 与 --max-cost {why}。");
         std::process::exit(1);
     }
 }
@@ -237,7 +237,7 @@ async fn handle_local_slash_query(cli: Cli, query: &str) -> Result<bool, AgentEr
     // `/init` and skill commands can start the model loop there, which reads neither flag.
     refuse_run_limits(
         cli.run_limits,
-        "do not apply to a slash command, which runs in the app runtime",
+        "不适用于斜杠命令（它在应用运行时中运行）",
     );
     let mut app = App::new(cli).await?;
     app.handle_input(query).await?;

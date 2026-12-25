@@ -9,7 +9,7 @@ pub(super) async fn search<T: SkillTapSource>(
     mut display: impl FnMut(std::fmt::Arguments<'_>),
 ) -> Result<(), AgentError> {
     if query.is_empty() {
-        display(format_args!("Usage: hermes skills search <query>"));
+        display(format_args!("用法：hermes skills search <query>"));
         return Ok(());
     }
     display(format_args!("Searching registries for: \"{}\"...", query));

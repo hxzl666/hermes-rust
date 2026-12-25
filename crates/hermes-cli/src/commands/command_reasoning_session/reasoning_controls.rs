@@ -270,7 +270,7 @@ fn handle_reasoning_command(app: &mut App, args: &[&str]) -> Result<CommandResul
             if args.len() < 2 {
                 emit_command_output(
                     app,
-                    "Usage: /reasoning set <minimal|low|medium|high|xhigh|auto>",
+                    "用法：/reasoning set <minimal|low|medium|high|xhigh|auto>",
                 );
                 return Ok(CommandResult::Handled);
             }

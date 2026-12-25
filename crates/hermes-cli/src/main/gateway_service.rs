@@ -258,7 +258,7 @@ fn launchctl_bootstrap(plist: &Path) -> Result<(), AgentError> {
         .map_err(|e| AgentError::Io(format!("launchctl bootstrap: {e}")))?;
     if !status.success() {
         return Err(AgentError::Io(format!(
-            "launchctl bootstrap failed for {}",
+            "launchctl bootstrap 失败：{}",
             plist.display()
         )));
     }
@@ -274,7 +274,7 @@ fn install_gateway_service(force: bool, dry_run: bool) -> Result<(), AgentError>
     {
         let Some(agents) = gateway_launch_agents() else {
             return Err(AgentError::Io(
-                "unable to resolve launchd plist path".into(),
+                "无法确定 launchd plist 路径".into(),
             ));
         };
         let plist_path = gateway_launchd_install_plist(
@@ -285,17 +285,17 @@ fn install_gateway_service(force: bool, dry_run: bool) -> Result<(), AgentError>
         .map_err(AgentError::Config)?;
         if plist_path.exists() && !force {
             println!(
-                "Gateway service already installed at {} (use --force to overwrite).",
+                "网关服务已安装在 {}（用 --force 覆盖）。",
                 plist_path.display()
             );
             return Ok(());
         }
         let agents_dir = plist_path
             .parent()
-            .ok_or_else(|| AgentError::Io("invalid launch agents path".into()))?;
+            .ok_or_else(|| AgentError::Io("LaunchAgents 路径无效".into()))?;
         if dry_run {
             println!(
-                "Dry-run: would install gateway service plist at {}",
+                "试运行：将把网关服务 plist 安装到 {}",
                 plist_path.display()
             );
             return Ok(());
@@ -303,7 +303,7 @@ fn install_gateway_service(force: bool, dry_run: bool) -> Result<(), AgentError>
         std::fs::create_dir_all(agents_dir)
             .map_err(|e| AgentError::Io(format!("mkdir {}: {e}", agents_dir.display())))?;
         let exe = std::env::current_exe()
-            .map_err(|e| AgentError::Io(format!("current_exe failed: {e}")))?;
+            .map_err(|e| AgentError::Io(format!("获取当前可执行文件路径失败：{e}")))?;
         let logs_dir = hermes_home().join("logs");
         std::fs::create_dir_all(&logs_dir)
             .map_err(|e| AgentError::Io(format!("mkdir {}: {e}", logs_dir.display())))?;
@@ -335,7 +335,7 @@ fn install_gateway_service(force: bool, dry_run: bool) -> Result<(), AgentError>
             .map_err(|e| AgentError::Io(format!("write {}: {e}", plist_path.display())))?;
         launchctl_bootstrap(&plist_path)?;
         println!(
-            "Installed gateway launchd service at {}",
+            "已将网关 launchd 服务安装到 {}",
             plist_path.display()
         );
         return Ok(());
@@ -343,7 +343,7 @@ fn install_gateway_service(force: bool, dry_run: bool) -> Result<(), AgentError>
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (force, dry_run);
-        println!("Gateway install is currently implemented for macOS launchd only.");
+        println!("网关安装目前仅实现了 macOS launchd。");
         Ok(())
     }
 }
@@ -353,12 +353,12 @@ fn uninstall_gateway_service(dry_run: bool) -> Result<(), AgentError> {
     {
         let Some((plist_path, _)) = installed_gateway_launchd_service() else {
             return Err(AgentError::Io(
-                "unable to resolve launchd plist path".into(),
+                "无法确定 launchd plist 路径".into(),
             ));
         };
         if dry_run {
             println!(
-                "Dry-run: would uninstall gateway service plist {}",
+                "试运行：将卸载网关服务 plist {}",
                 plist_path.display()
             );
             return Ok(());
@@ -371,16 +371,16 @@ fn uninstall_gateway_service(dry_run: bool) -> Result<(), AgentError> {
                 .status();
             std::fs::remove_file(&plist_path)
                 .map_err(|e| AgentError::Io(format!("remove {}: {e}", plist_path.display())))?;
-            println!("Removed gateway launchd service {}", plist_path.display());
+            println!("已删除网关 launchd 服务 {}", plist_path.display());
         } else {
-            println!("Gateway service is not installed.");
+            println!("网关服务未安装。");
         }
         return Ok(());
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = dry_run;
-        println!("Gateway uninstall is currently implemented for macOS launchd only.");
+        println!("网关卸载目前仅实现了 macOS launchd。");
         Ok(())
     }
 }
@@ -433,19 +433,19 @@ fn gateway_service_status() -> Result<Option<String>, AgentError> {
             return Ok(None);
         };
         if !plist_path.exists() {
-            return Ok(Some("Gateway service: not installed".to_string()));
+            return Ok(Some("网关服务：未安装".to_string()));
         }
         let out = std::process::Command::new("launchctl")
             .args(["print", &format!("{}/{label}", launchd_target())])
             .output()
             .map_err(|e| AgentError::Io(format!("launchctl print: {e}")))?;
         let state = if out.status.success() {
-            "running"
+            "运行中"
         } else {
-            "stopped"
+            "已停止"
         };
         Ok(Some(format!(
-            "Gateway service: installed (launchd label {label}, {state})"
+            "网关服务：已安装（launchd 标签 {label}，{state}）"
         )))
     }
     #[cfg(not(target_os = "macos"))]
@@ -457,10 +457,10 @@ fn gateway_service_status() -> Result<Option<String>, AgentError> {
 fn migrate_legacy_gateway_services(dry_run: bool, yes: bool) -> Result<(), AgentError> {
     #[cfg(target_os = "macos")]
     {
-        let home = dirs::home_dir().ok_or_else(|| AgentError::Io("home dir not found".into()))?;
+        let home = dirs::home_dir().ok_or_else(|| AgentError::Io("未找到主目录".into()))?;
         let agents = home.join("Library").join("LaunchAgents");
         if !agents.exists() {
-            println!("No LaunchAgents directory found; nothing to migrate.");
+            println!("未找到 LaunchAgents 目录；无需迁移。");
             return Ok(());
         }
         let mut legacy_plists: Vec<PathBuf> = Vec::new();
@@ -482,20 +482,20 @@ fn migrate_legacy_gateway_services(dry_run: bool, yes: bool) -> Result<(), Agent
             }
         }
         if legacy_plists.is_empty() {
-            println!("No legacy gateway launchd units detected.");
+            println!("未检测到旧版网关 launchd 单元。");
             return Ok(());
         }
-        println!("Legacy gateway units detected:");
+        println!("检测到旧版网关单元：");
         for p in &legacy_plists {
             println!("  - {}", p.display());
         }
         if !yes && !dry_run {
             return Err(AgentError::Config(
-                "Refusing to remove legacy units without --yes (or use --dry-run).".into(),
+                "拒绝在没有 --yes 的情况下删除旧版单元（或使用 --dry-run）。".into(),
             ));
         }
         if dry_run {
-            println!("Dry-run complete; no files removed.");
+            println!("试运行完成；未删除任何文件。");
             return Ok(());
         }
         let target = launchd_target();
@@ -505,14 +505,14 @@ fn migrate_legacy_gateway_services(dry_run: bool, yes: bool) -> Result<(), Agent
                 .arg(&p)
                 .status();
             let _ = std::fs::remove_file(&p);
-            println!("Removed {}", p.display());
+            println!("已删除 {}", p.display());
         }
         return Ok(());
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (dry_run, yes);
-        println!("Legacy gateway migration is currently implemented for macOS launchd only.");
+        println!("旧版网关迁移目前仅实现了 macOS launchd。");
         Ok(())
     }
 }

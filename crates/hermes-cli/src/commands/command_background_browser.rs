@@ -238,7 +238,7 @@ async fn handle_mission_command(app: &mut App, args: &[&str]) -> Result<CommandR
             if args.len() < 4 {
                 emit_command_output(
                     app,
-                    "Usage: /mission enqueue <loop-id> <event-type> <payload text>",
+                    "用法：/mission enqueue <loop-id> <event-type> <payload text>",
                 );
                 return Ok(CommandResult::Handled);
             }
@@ -456,7 +456,7 @@ async fn handle_mission_command(app: &mut App, args: &[&str]) -> Result<CommandR
                 _ => {
                     emit_command_output(
                         app,
-                        "Usage: /mission trading [status|refresh|postmortem|autoresearch|allocator|governor|drift|audit|provenance|replay|runbook|sources]",
+                        "用法：/mission trading [status|refresh|postmortem|autoresearch|allocator|governor|drift|audit|provenance|replay|runbook|sources]",
                     );
                     Ok(CommandResult::Handled)
                 }
@@ -498,7 +498,7 @@ async fn handle_mission_command(app: &mut App, args: &[&str]) -> Result<CommandR
         _ => {
             emit_command_output(
                 app,
-                "Usage: /mission [status|init|recover|replay [limit]|enqueue <loop-id> <event-type> <payload>|trading ...]",
+                "用法：/mission [status|init|recover|replay [limit]|enqueue <loop-id> <event-type> <payload>|trading ...]",
             );
             Ok(CommandResult::Handled)
         }
@@ -841,7 +841,7 @@ fn handle_load_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Ag
                     out.push_str(&format!("- {} `{}` — {}\n", marker, name, detail));
                 }
             }
-            out.push_str("\nUsage: `/load <session-name>` or `/resume [session-name]`");
+            out.push_str("\n用法：`/load <session-name>` or `/resume [session-name]`");
             emit_command_output(app, out.trim_end());
         }
         return Ok(CommandResult::Handled);
@@ -1508,7 +1508,7 @@ async fn handle_browser_command_with(
         _ => {
             emit_command_output(
                 app,
-                "Usage: /browser [status|connect [ws://host:port|http://host:port]|launch [port]|disconnect]",
+                "用法：/browser [status|connect [ws://host:port|http://host:port]|launch [port]|disconnect]",
             );
             Ok(CommandResult::Handled)
         }

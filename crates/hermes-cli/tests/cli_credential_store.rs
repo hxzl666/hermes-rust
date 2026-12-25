@@ -41,7 +41,7 @@ async fn auth_pool_adds_lists_and_removes_synthetic_credentials() {
         home,
         &["auth", "list", PROVIDER],
         true,
-        "No pooled credentials configured.",
+        "未配置池化凭证。",
     )
     .await;
     credential_cli(
@@ -134,7 +134,7 @@ async fn auth_pool_adds_lists_and_removes_synthetic_credentials() {
         home,
         &["auth", "reset", PROVIDER],
         true,
-        "Reset status on 1 pooled credential(s)",
+        "已重置 1 个池化凭证的状态",
     )
     .await;
     let saved: serde_json::Value =
@@ -155,7 +155,7 @@ async fn auth_pool_adds_lists_and_removes_synthetic_credentials() {
         home,
         &["auth", "list", PROVIDER],
         true,
-        "No pooled credentials configured.",
+        "未配置池化凭证。",
     )
     .await;
 }
@@ -185,12 +185,12 @@ async fn secret_vault_masks_and_removes_the_isolated_fixture() {
         home,
         &["secrets", "set", PROVIDER, "--value", VALUE],
         true,
-        "Saved secret for provider 'fixture-provider'",
+        "已将提供商 'fixture-provider'",
     )
     .await;
     assert!(!added.contains(VALUE));
 
-    let listed = credential_cli(home, &["secrets", "list"], true, "Stored providers (1)").await;
+    let listed = credential_cli(home, &["secrets", "list"], true, "已存储的提供商（1）").await;
     assert!(listed.contains(PROVIDER), "{listed}");
     assert!(!listed.contains(VALUE));
     let masked = credential_cli(home, &["secrets", "get", PROVIDER], true, "********").await;

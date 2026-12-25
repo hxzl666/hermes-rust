@@ -38,7 +38,7 @@ fn handle_claims_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
                 ),
             );
         }
-        _ => emit_command_output(app, "Usage: /claims [status|on|off]"),
+        _ => emit_command_output(app, "用法：/claims [status|on|off]"),
     }
     Ok(CommandResult::Handled)
 }
@@ -125,7 +125,7 @@ async fn handle_quorum_command(app: &mut App, args: &[&str]) -> Result<CommandRe
         }
         "voters" => {
             let Some(raw) = args.get(1) else {
-                emit_command_output(app, "Usage: /quorum voters <2..8>");
+                emit_command_output(app, "用法：/quorum voters <2..8>");
                 return Ok(CommandResult::Handled);
             };
             let voters = raw.parse::<usize>().ok().unwrap_or(3).clamp(2, 8);
@@ -140,7 +140,7 @@ async fn handle_quorum_command(app: &mut App, args: &[&str]) -> Result<CommandRe
             if args.len() < 2 {
                 emit_command_output(
                     app,
-                    "Usage: /quorum models <provider:model[,provider:model,...]>",
+                    "用法：/quorum models <provider:model[,provider:model,...]>",
                 );
                 return Ok(CommandResult::Handled);
             }
@@ -232,7 +232,7 @@ async fn handle_quorum_command(app: &mut App, args: &[&str]) -> Result<CommandRe
         }
         _ => emit_command_output(
             app,
-            "Usage: /quorum [status|on|off|voters <2..8>|models <a,b,c>|run]",
+            "用法：/quorum [status|on|off|voters <2..8>|models <a,b,c>|run]",
         ),
     }
     Ok(CommandResult::Handled)

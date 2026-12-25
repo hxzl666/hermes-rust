@@ -102,7 +102,7 @@ async fn handle_model_refresh_command(
 ) -> Result<CommandResult, AgentError> {
     let provider = resolve_model_refresh_provider(app, args);
     if provider.trim().is_empty() {
-        emit_command_output(app, "Usage: /model refresh [provider|provider:model]");
+        emit_command_output(app, "用法：/model refresh [provider|provider:model]");
         return Ok(CommandResult::Handled);
     }
 
@@ -165,7 +165,7 @@ fn handle_model_backend_command(app: &mut App, args: &[&str]) -> Result<CommandR
         }
         "show" => {
             let Some(provider) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /model backend show <provider> [profile]");
+                emit_command_output(app, "用法：/model backend show <provider> [profile]");
                 return Ok(CommandResult::Handled);
             };
             let profile = args.get(2).copied();
@@ -198,7 +198,7 @@ fn handle_model_backend_command(app: &mut App, args: &[&str]) -> Result<CommandR
         }
         "apply" => {
             let Some(provider) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /model backend apply <provider> [profile]");
+                emit_command_output(app, "用法：/model backend apply <provider> [profile]");
                 return Ok(CommandResult::Handled);
             };
             let profile = args.get(2).copied().unwrap_or("balanced");
@@ -234,7 +234,7 @@ fn handle_model_backend_command(app: &mut App, args: &[&str]) -> Result<CommandR
         }
         _ => emit_command_output(
             app,
-            "Usage: /model backend [list|status [provider]|show <provider> [profile]|apply <provider> [profile]]",
+            "用法：/model backend [list|status [provider]|show <provider> [profile]|apply <provider> [profile]]",
         ),
     }
     Ok(CommandResult::Handled)

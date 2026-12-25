@@ -13,7 +13,7 @@ fn gateway_shutdown_signal() -> Result<impl std::future::Future<Output = ()>, Ag
     {
         use tokio::signal::unix::{signal, SignalKind};
         let listen = |kind: SignalKind, name: &str| {
-            signal(kind).map_err(|e| AgentError::Io(format!("Failed to listen for {name}: {e}")))
+            signal(kind).map_err(|e| AgentError::Io(format!("监听 {name} 失败：{e}")))
         };
         let mut interrupt = listen(SignalKind::interrupt(), "Ctrl+C")?;
         let mut term = listen(SignalKind::terminate(), "SIGTERM")?;
@@ -27,7 +27,7 @@ fn gateway_shutdown_signal() -> Result<impl std::future::Future<Output = ()>, Ag
     #[cfg(not(unix))]
     {
         let mut ctrl_c = tokio::signal::windows::ctrl_c()
-            .map_err(|e| AgentError::Io(format!("Failed to listen for Ctrl+C: {e}")))?;
+            .map_err(|e| AgentError::Io(format!("监听 Ctrl+C 失败：{e}")))?;
         Ok(async move {
             ctrl_c.recv().await;
         })
@@ -116,7 +116,7 @@ async fn run_gateway(
         Some("restart") => {
             #[cfg(target_os = "macos")]
             if try_restart_gateway_service()? {
-                println!("Gateway service restarted.");
+                println!("网关服务已重启。");
                 return Ok(());
             }
             #[cfg(windows)]
@@ -144,10 +144,10 @@ async fn run_gateway(
         None | Some("run") | Some("start") => {
             #[cfg(target_os = "macos")]
             if matches!(action.as_deref(), Some("start")) && try_start_gateway_service()? {
-                println!("Gateway service started.");
+                println!("网关服务已启动。");
                 return Ok(());
             }
-            println!("Starting Hermes Gateway...");
+            println!("正在启动 Hermes 网关…");
             run_sessions_db_auto_maintenance(&config);
 
             // List enabled platforms
@@ -160,25 +160,25 @@ async fn run_gateway(
 
             if enabled.is_empty() {
                 println!(
-                    "Note: no chat platforms enabled in config.yaml — gateway still runs cron + HTTP webhooks."
+                    "注意：config.yaml 中未启用聊天平台——网关仍会运行定时任务 + HTTP webhook。"
                 );
             } else if gateway_allowlist_startup_would_warn(&config) {
                 tracing::warn!(
                     "No gateway user allowlist or allow-all override configured; set platform *_ALLOWED_USERS or explicit *_ALLOW_ALL_USERS to silence this warning"
                 );
                 println!(
-                    "Warning: no gateway user allowlist configured. Set platform *_ALLOWED_USERS or explicit *_ALLOW_ALL_USERS=true if this is intentional."
+                    "警告：未配置网关用户白名单。如确属有意，请设置各平台 *_ALLOWED_USERS，或显式设置 *_ALLOW_ALL_USERS=true。"
                 );
             }
             let requirement_issues = gateway_requirement_issues(&config);
             if !requirement_issues.is_empty() {
-                let mut msg = String::from("Gateway requirement check failed:\n");
+                let mut msg = String::from("网关前置条件检查失败：\n");
                 for issue in requirement_issues {
                     msg.push_str("  - ");
                     msg.push_str(&issue);
                     msg.push('\n');
                 }
-                msg.push_str("Run `reformed gateway setup` or `reformed auth login <provider>` to fix these issues before starting.");
+                msg.push_str("启动前请运行 `reformed gateway setup` 或 `reformed auth login <provider>` 修复这些问题。");
                 return Err(AgentError::Config(msg));
             }
 
@@ -189,7 +189,7 @@ async fn run_gateway(
             if let Some(pid) = read_gateway_pid(&pid_path) {
                 if gateway_pid_owns_home(&hermes_state_root(&cli), pid) {
                     println!(
-                        "Gateway already appears to be running (PID {}, file {}). Stop it first or remove a stale PID file.",
+                        "网关似乎已在运行（PID {}，文件 {}）。请先停止它，或删除过期的 PID 文件。",
                         pid,
                         pid_path.display()
                     );
@@ -200,7 +200,7 @@ async fn run_gateway(
 
             if !enabled.is_empty() {
                 println!(
-                    "Enabled platforms: {}",
+                    "已启用平台：{}",
                     enabled
                         .iter()
                         .map(|s| s.as_str())
@@ -305,7 +305,7 @@ async fn run_gateway(
             cron_scheduler
                 .load_persisted_jobs()
                 .await
-                .map_err(|e| AgentError::Config(format!("cron load: {e}")))?;
+                .map_err(|e| AgentError::Config(format!("加载定时任务失败：{e}")))?;
             cron_scheduler.start().await;
             let cron_scheduler = Arc::new(cron_scheduler);
             wire_cron_scheduler_backend(&tool_registry, cron_scheduler.clone());
@@ -316,7 +316,7 @@ async fn run_gateway(
             let webhooks_display = webhooks_path.display();
             tracing::info!(cron_dir = %cron_dir_display, webhooks = %webhooks_display, "gateway cron scheduler + HTTP webhook fan-out");
             println!(
-                "Cron jobs: {}  |  Webhook registry: {}",
+                "定时任务：{}  |  Webhook 注册表：{}",
                 cron_dir.display(),
                 webhooks_path.display()
             );
@@ -332,10 +332,10 @@ async fn run_gateway(
 
             if gateway.adapter_names().await.is_empty() {
                 if enabled.is_empty() {
-                    println!("No chat adapters enabled; cron + webhooks still active.");
+                    println!("未启用聊天适配器；定时任务 + webhook 仍在运行。");
                 } else {
                     return Err(AgentError::Config(
-                        "Gateway startup failed: platforms are enabled but no adapters registered."
+                        "网关启动失败：已启用平台，但没有适配器注册成功。"
                             .to_string(),
                     ));
                 }
@@ -391,8 +391,8 @@ async fn run_gateway(
                         .await;
                 }
             });
-            println!("Gateway runtime initialized with context-aware model/provider routing.");
-            println!("Gateway is ready. Press Ctrl+C to stop.");
+            println!("网关运行时已初始化，带上下文感知的模型/提供商路由。");
+            println!("网关已就绪。按 Ctrl+C 停止。");
             #[cfg(windows)]
             let shutdown = shutdown.map(|signal| async {
                 let stop = desktop.as_ref().map(|runtime| runtime.stop_requested());
@@ -409,7 +409,7 @@ async fn run_gateway(
             if let Some(runtime) = desktop.as_mut() {
                 runtime.stop_serving();
             }
-            println!("\nShutting down gateway...");
+            println!("\n正在关闭网关…");
             cron_scheduler.stop().await;
             let _ = stop_idle_browser_sweep.send(());
             for task in &sidecar_tasks {
@@ -429,8 +429,8 @@ async fn run_gateway(
             stopped_adapters?;
             stopped_idle_sweep
                 .and(drained_releases)
-                .map_err(|err| AgentError::Io(format!("Gateway browser cleanup failed: {err}")))?;
-            println!("Gateway stopped.");
+                .map_err(|err| AgentError::Io(format!("网关浏览器清理失败：{err}")))?;
+            println!("网关已停止。");
         }
         #[cfg(windows)]
         Some("status") => windows_gateway_status(&hermes_state_root(&cli))?,
@@ -443,14 +443,14 @@ async fn run_gateway(
             let pid_path = gateway_pid_path_for_cli(&cli);
             if !pid_path.exists() {
                 println!(
-                    "Gateway status: not running (no PID file; start with `reformed gateway start`)"
+                    "网关状态：未运行（无 PID 文件；用 `reformed gateway start` 启动）"
                 );
                 return Ok(());
             }
             match read_gateway_pid(&pid_path) {
                 Some(pid) if gateway_pid_is_alive(pid) => {
                     println!(
-                        "Gateway status: running (PID {}, file {})",
+                        "网关状态：运行中（PID {}，文件 {}）",
                         pid,
                         pid_path.display()
                     );
@@ -458,14 +458,14 @@ async fn run_gateway(
                 Some(pid) => {
                     cleanup_stale_gateway_metadata(&pid_path);
                     println!(
-                        "Gateway status: not running (stale metadata for PID {} in {})",
+                        "网关状态：未运行（PID {} 在 {} 中的元数据已过期）",
                         pid,
                         pid_path.display()
                     );
                 }
                 None => {
                     cleanup_stale_gateway_metadata(&pid_path);
-                    println!("Gateway status: invalid PID file at {}", pid_path.display());
+                    println!("网关状态：{} 处的 PID 文件无效", pid_path.display());
                 }
             }
         }
@@ -475,7 +475,7 @@ async fn run_gateway(
         Some("stop") => {
             #[cfg(target_os = "macos")]
             if try_stop_gateway_service()? {
-                println!("Gateway service stopped.");
+                println!("网关服务已停止。");
                 return Ok(());
             }
             let pid_path = gateway_pid_path_for_cli(&cli);
@@ -492,7 +492,7 @@ async fn run_gateway(
             if !gateway_pid_owns_home(&hermes_state_root(&cli), pid) {
                 cleanup_stale_gateway_metadata(&pid_path);
                 println!(
-                    "Gateway stop: process {} is not this home's gateway (not running, or its pid was reused); removed the stale PID file {}.",
+                    "网关停止：进程 {} 不是本主目录的网关（未运行，或 PID 已被复用）；已删除过期的 PID 文件 {}。",
                     pid,
                     pid_path.display()
                 );
@@ -505,7 +505,7 @@ async fn run_gateway(
         }
         Some(other) => {
             println!(
-                "Unknown gateway action: {}. Use 'run', 'start', 'stop', 'restart', 'status', 'install', 'uninstall', 'setup', 'migrate-legacy' or 'migrate --multiplex'.",
+                "未知的网关操作：{}。请使用 'run'、'start'、'stop'、'restart'、'status'、'install'、'uninstall'、'setup'、'migrate-legacy' 或 'migrate --multiplex'。",
                 other
             );
         }
@@ -527,7 +527,7 @@ async fn stop_gateway_for_restart(cli: &Cli) {
     if let Some(pid) = signalled {
         let _ = gateway_pid_terminate(pid);
         cleanup_stale_gateway_metadata(&pid_path);
-        println!("Stopped existing gateway process {}.", pid);
+        println!("已停止现有网关进程 {}。", pid);
     }
     // The old owner holds the home until it has shut down, and a run without the lock
     // lives until then; give it time to finish. A lock that cannot be used is not waited
@@ -561,11 +561,11 @@ async fn await_gateway_shutdown<F: std::future::Future<Output = ()>>(
 fn finish_gateway_pid_terminate(pid: u32, pid_path: &Path, result: std::io::Result<()>) {
     match result {
         Ok(()) => {
-            println!("Sent SIGTERM to gateway PID {}.", pid);
+            println!("已向网关 PID {} 发送 SIGTERM。", pid);
             cleanup_stale_gateway_metadata(pid_path);
-            println!("Removed {}.", pid_path.display());
+            println!("已删除 {}。", pid_path.display());
         }
-        Err(e) => println!("Gateway stop: failed to signal PID {}: {}", pid, e),
+        Err(e) => println!("网关停止：向 PID {} 发送信号失败：{}", pid, e),
     }
 }
 
@@ -604,7 +604,7 @@ fn run_sessions_db_auto_maintenance(config: &GatewayConfig) {
 /// support, it still prints the gateway service/status contract so operators
 /// know the fallback command.
 async fn run_up(force: bool, dry_run: bool) -> Result<(), AgentError> {
-    println!("Reformed Agent up");
+    println!("Reformed Agent 已启动");
     if dry_run {
         install_gateway_service(force, true)?;
         #[cfg(target_os = "macos")]
@@ -612,13 +612,13 @@ async fn run_up(force: bool, dry_run: bool) -> Result<(), AgentError> {
             println!("{service_state}");
         } else {
             println!(
-                "Gateway service: service install/start is not implemented for this platform."
+                "网关服务：此平台未实现服务安装/启动。"
             );
         }
         #[cfg(not(target_os = "macos"))]
-        println!("Gateway service: service install/start is not implemented for this platform.");
+        println!("网关服务：此平台未实现服务安装/启动。");
         println!(
-            "Dry-run: would ensure the gateway service is installed, start it, then print status."
+            "试运行：将确保网关服务已安装、启动它，然后打印状态。"
         );
         return Ok(());
     }
@@ -627,10 +627,10 @@ async fn run_up(force: bool, dry_run: bool) -> Result<(), AgentError> {
     #[cfg(target_os = "macos")]
     {
         if try_start_gateway_service()? {
-            println!("Gateway service started.");
+            println!("网关服务已启动。");
         } else {
             println!(
-                "Gateway service start is not available on this platform; use `reformed gateway start` for foreground runtime."
+                "此平台不支持以服务方式启动网关；请用 `reformed gateway start` 前台运行。"
             );
         }
         if let Some(service_state) = gateway_service_status()? {
@@ -639,9 +639,9 @@ async fn run_up(force: bool, dry_run: bool) -> Result<(), AgentError> {
     }
     #[cfg(not(target_os = "macos"))]
     println!(
-        "Gateway service start is not available on this platform; use `reformed gateway start` for foreground runtime."
+        "此平台不支持以服务方式启动网关；请用 `reformed gateway start` 前台运行。"
     );
-    println!("Use `reformed logs --follow` for runtime logs.");
+    println!("用 `reformed logs --follow` 查看运行时日志。");
     Ok(())
 }
 
@@ -668,9 +668,9 @@ fn parse_csv_list(raw: &str) -> Vec<String> {
 
 fn enabled_flag(platform: Option<&PlatformConfig>) -> &'static str {
     if platform.map(|p| p.enabled).unwrap_or(false) {
-        "enabled"
+        "已启用"
     } else {
-        "disabled"
+        "已禁用"
     }
 }
 
@@ -692,30 +692,30 @@ async fn configure_platform_basic_prompts(
 
     match key {
         "discord" => {
-            let token = prompt_line("Discord bot token: ").await?;
+            let token = prompt_line("Discord 机器人 token：").await?;
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
-            let app_id = prompt_line("Discord application_id (optional): ").await?;
+            let app_id = prompt_line("Discord application_id（可选）：").await?;
             set_extra_string_if_nonempty(p, "application_id", &app_id);
             let allowed =
-                prompt_line("Discord allowed users (comma-separated, optional): ").await?;
+                prompt_line("Discord 允许的用户（逗号分隔，可选）：").await?;
             if !allowed.trim().is_empty() {
                 p.allowed_users = parse_csv_list(&allowed);
             }
-            let home = prompt_line("Discord home channel (optional): ").await?;
+            let home = prompt_line("Discord 主频道（可选）：").await?;
             if !home.trim().is_empty() {
                 p.home_channel = Some(home.trim().to_string());
             }
         }
         "slack" => {
-            let token = prompt_line("Slack bot token (xoxb-...): ").await?;
+            let token = prompt_line("Slack 机器人 token（xoxb-...）：").await?;
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
             let app_token = prompt_line("Slack app token (xapp-..., optional): ").await?;
             set_extra_string_if_nonempty(p, "app_token", &app_token);
-            let socket_mode = prompt_yes_no("Slack use socket_mode?", true).await?;
+            let socket_mode = prompt_yes_no("Slack 使用 socket_mode 吗？", true).await?;
             p.extra.insert(
                 "socket_mode".to_string(),
                 serde_json::Value::Bool(socket_mode),
@@ -723,35 +723,35 @@ async fn configure_platform_basic_prompts(
         }
         "matrix" => {
             let homeserver =
-                prompt_line("Matrix homeserver_url (e.g. https://matrix.org): ").await?;
+                prompt_line("Matrix homeserver_url（例如 https://matrix.org）：").await?;
             set_extra_string_if_nonempty(p, "homeserver_url", &homeserver);
-            let user_id = prompt_line("Matrix user_id (e.g. @bot:matrix.org): ").await?;
+            let user_id = prompt_line("Matrix user_id（例如 @bot:matrix.org）：").await?;
             set_extra_string_if_nonempty(p, "user_id", &user_id);
-            let token = prompt_line("Matrix access token: ").await?;
+            let token = prompt_line("Matrix 访问 token：").await?;
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
-            let room = prompt_line("Matrix home room_id (optional): ").await?;
+            let room = prompt_line("Matrix 主 room_id（可选）：").await?;
             set_extra_string_if_nonempty(p, "room_id", &room);
         }
         "mattermost" => {
             let server_url = prompt_line("Mattermost server_url: ").await?;
             set_extra_string_if_nonempty(p, "server_url", &server_url);
-            let token = prompt_line("Mattermost bot token: ").await?;
+            let token = prompt_line("Mattermost 机器人 token：").await?;
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
-            let team_id = prompt_line("Mattermost team_id (optional): ").await?;
+            let team_id = prompt_line("Mattermost team_id（可选）：").await?;
             set_extra_string_if_nonempty(p, "team_id", &team_id);
-            let home = prompt_line("Mattermost home channel (optional): ").await?;
+            let home = prompt_line("Mattermost 主频道（可选）：").await?;
             if !home.trim().is_empty() {
                 p.home_channel = Some(home.trim().to_string());
             }
         }
         "signal" => {
-            let account = prompt_line("Signal phone_number/account (e.g. +15551234567): ").await?;
+            let account = prompt_line("Signal phone_number/账号（例如 +15551234567）：").await?;
             set_extra_string_if_nonempty(p, "phone_number", &account);
-            let api_url = prompt_line("Signal api_url (default http://localhost:8080): ").await?;
+            let api_url = prompt_line("Signal api_url（默认 http://localhost:8080）：").await?;
             set_extra_string_if_nonempty(p, "api_url", &api_url);
         }
         "whatsapp" => {
@@ -759,11 +759,11 @@ async fn configure_platform_basic_prompts(
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
-            let phone_id = prompt_line("WhatsApp phone_number_id: ").await?;
+            let phone_id = prompt_line("WhatsApp phone_number_id：").await?;
             set_extra_string_if_nonempty(p, "phone_number_id", &phone_id);
-            let verify = prompt_line("WhatsApp verify_token (optional): ").await?;
+            let verify = prompt_line("WhatsApp verify_token（可选）：").await?;
             set_extra_string_if_nonempty(p, "verify_token", &verify);
-            let home = prompt_line("WhatsApp home channel (optional): ").await?;
+            let home = prompt_line("WhatsApp 主频道（可选）：").await?;
             if !home.trim().is_empty() {
                 p.home_channel = Some(home.trim().to_string());
             }
@@ -779,9 +779,9 @@ async fn configure_platform_basic_prompts(
             set_extra_string_if_nonempty(p, "app_id", &app_id);
             let app_secret = prompt_line("Feishu/Lark app_secret: ").await?;
             set_extra_string_if_nonempty(p, "app_secret", &app_secret);
-            let verify = prompt_line("Feishu verification_token (optional): ").await?;
+            let verify = prompt_line("Feishu verification_token（可选）：").await?;
             set_extra_string_if_nonempty(p, "verification_token", &verify);
-            let encrypt_key = prompt_line("Feishu encrypt_key (optional): ").await?;
+            let encrypt_key = prompt_line("Feishu encrypt_key（可选）：").await?;
             set_extra_string_if_nonempty(p, "encrypt_key", &encrypt_key);
         }
         "wecom" => {
@@ -793,26 +793,26 @@ async fn configure_platform_basic_prompts(
             set_extra_string_if_nonempty(p, "secret", &secret);
         }
         "wecom_callback" => {
-            let corp_id = prompt_line("WeCom callback corp_id: ").await?;
+            let corp_id = prompt_line("企业微信回调 corp_id：").await?;
             set_extra_string_if_nonempty(p, "corp_id", &corp_id);
             let corp_secret = prompt_line("WeCom callback corp_secret: ").await?;
             set_extra_string_if_nonempty(p, "corp_secret", &corp_secret);
-            let agent_id = prompt_line("WeCom callback agent_id: ").await?;
+            let agent_id = prompt_line("企业微信回调 agent_id：").await?;
             set_extra_string_if_nonempty(p, "agent_id", &agent_id);
-            let token = prompt_line("WeCom callback token: ").await?;
+            let token = prompt_line("企业微信回调 token：").await?;
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
-            let aes = prompt_line("WeCom callback encoding_aes_key: ").await?;
+            let aes = prompt_line("企业微信回调 encoding_aes_key：").await?;
             set_extra_string_if_nonempty(p, "encoding_aes_key", &aes);
-            let host = prompt_line("WeCom callback host (default 0.0.0.0): ").await?;
+            let host = prompt_line("企业微信回调 host（默认 0.0.0.0）：").await?;
             set_extra_string_if_nonempty(p, "host", &host);
-            let port = prompt_line("WeCom callback port (default 8645): ").await?;
+            let port = prompt_line("企业微信回调 port（默认 8645）：").await?;
             if let Ok(v) = port.trim().parse::<u16>() {
                 p.extra
                     .insert("port".to_string(), serde_json::Value::from(v));
             }
-            let path = prompt_line("WeCom callback path (default /wecom/callback): ").await?;
+            let path = prompt_line("企业微信回调 path（默认 /wecom/callback）：").await?;
             set_extra_string_if_nonempty(p, "path", &path);
         }
         "qqbot" => {
@@ -820,7 +820,7 @@ async fn configure_platform_basic_prompts(
             set_extra_string_if_nonempty(p, "app_id", &app_id);
             let secret = prompt_line("QQBot client_secret: ").await?;
             set_extra_string_if_nonempty(p, "client_secret", &secret);
-            let markdown = prompt_yes_no("QQBot markdown_support?", true).await?;
+            let markdown = prompt_yes_no("QQBot markdown_support 吗？", true).await?;
             p.extra.insert(
                 "markdown_support".to_string(),
                 serde_json::Value::Bool(markdown),
@@ -829,24 +829,24 @@ async fn configure_platform_basic_prompts(
         "bluebubbles" => {
             let server_url = prompt_line("BlueBubbles server_url: ").await?;
             set_extra_string_if_nonempty(p, "server_url", &server_url);
-            let password = prompt_line("BlueBubbles password: ").await?;
+            let password = prompt_line("BlueBubbles 密码：").await?;
             set_extra_string_if_nonempty(p, "password", &password);
         }
         "email" => {
-            let username = prompt_line("Email username/address: ").await?;
+            let username = prompt_line("Email 用户名/地址：").await?;
             set_extra_string_if_nonempty(p, "username", &username);
-            let password = prompt_line("Email password/app password: ").await?;
+            let password = prompt_line("Email 密码/应用密码：").await?;
             set_extra_string_if_nonempty(p, "password", &password);
             let imap_host = prompt_line("Email imap_host: ").await?;
             set_extra_string_if_nonempty(p, "imap_host", &imap_host);
             let smtp_host = prompt_line("Email smtp_host: ").await?;
             set_extra_string_if_nonempty(p, "smtp_host", &smtp_host);
-            let imap_port = prompt_line("Email imap_port (default 993): ").await?;
+            let imap_port = prompt_line("Email imap_port（默认 993）：").await?;
             if let Ok(v) = imap_port.trim().parse::<u16>() {
                 p.extra
                     .insert("imap_port".to_string(), serde_json::Value::from(v));
             }
-            let smtp_port = prompt_line("Email smtp_port (default 587): ").await?;
+            let smtp_port = prompt_line("Email smtp_port（默认 587）：").await?;
             if let Ok(v) = smtp_port.trim().parse::<u16>() {
                 p.extra
                     .insert("smtp_port".to_string(), serde_json::Value::from(v));
@@ -862,48 +862,48 @@ async fn configure_platform_basic_prompts(
         }
         "homeassistant" => {
             let base_url =
-                prompt_line("HomeAssistant base_url (e.g. http://127.0.0.1:8123): ").await?;
+                prompt_line("HomeAssistant base_url（例如 http://127.0.0.1:8123）：").await?;
             set_extra_string_if_nonempty(p, "base_url", &base_url);
             let token = prompt_line("HomeAssistant long_lived_token: ").await?;
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
-            let webhook_id = prompt_line("HomeAssistant webhook_id (optional): ").await?;
+            let webhook_id = prompt_line("HomeAssistant webhook_id（可选）：").await?;
             set_extra_string_if_nonempty(p, "webhook_id", &webhook_id);
         }
         "ntfy" => {
-            let topic = prompt_line("ntfy subscribe topic: ").await?;
+            let topic = prompt_line("ntfy 订阅主题：").await?;
             set_extra_string_if_nonempty(p, "topic", &topic);
-            let server = prompt_line("ntfy server URL (default https://ntfy.sh): ").await?;
+            let server = prompt_line("ntfy 服务器 URL（默认 https://ntfy.sh）：").await?;
             set_extra_string_if_nonempty(p, "server", &server);
-            let publish_topic = prompt_line("ntfy publish topic (optional): ").await?;
+            let publish_topic = prompt_line("ntfy 发布主题（可选）：").await?;
             set_extra_string_if_nonempty(p, "publish_topic", &publish_topic);
-            let token = prompt_line("ntfy auth token (optional): ").await?;
+            let token = prompt_line("ntfy 认证 token（可选）：").await?;
             if !token.trim().is_empty() {
                 p.token = Some(token.trim().to_string());
             }
         }
         "webhook" => {
-            let secret = prompt_line("Webhook secret: ").await?;
+            let secret = prompt_line("Webhook 密钥：").await?;
             set_extra_string_if_nonempty(p, "secret", &secret);
-            let port = prompt_line("Webhook port (default 9000): ").await?;
+            let port = prompt_line("Webhook port（默认 9000）：").await?;
             if let Ok(v) = port.trim().parse::<u16>() {
                 p.extra
                     .insert("port".to_string(), serde_json::Value::from(v));
             }
-            let path = prompt_line("Webhook path (default /webhook): ").await?;
+            let path = prompt_line("Webhook path（默认 /webhook）：").await?;
             set_extra_string_if_nonempty(p, "path", &path);
         }
         "api_server" => {
-            let host = prompt_line("API server host (default 127.0.0.1): ").await?;
+            let host = prompt_line("API 服务器 host（默认 127.0.0.1）：").await?;
             set_extra_string_if_nonempty(p, "host", &host);
-            let port = prompt_line("API server port (default 8090): ").await?;
+            let port = prompt_line("API 服务器 port（默认 8090）：").await?;
             if let Ok(v) = port.trim().parse::<u16>() {
                 p.extra
                     .insert("port".to_string(), serde_json::Value::from(v));
             }
             let token =
-                prompt_line("API server auth_token (required for non-loopback host): ").await?;
+                prompt_line("API 服务器 auth_token（非回环 host 时必填）：").await?;
             set_extra_string_if_nonempty(p, "auth_token", &token);
         }
         _ => {}
@@ -912,7 +912,7 @@ async fn configure_platform_basic_prompts(
 }
 
 async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
-    println!("Gateway setup wizard");
+    println!("网关设置向导");
     println!("--------------------");
     let cfg_path = hermes_state_root(cli).join("config.yaml");
     let disk = load_user_config_file(&cfg_path).map_err(|e| AgentError::Config(e.to_string()))?;
@@ -938,13 +938,13 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
         ("webhook", "Webhook"),
         ("api_server", "API Server"),
     ];
-    println!("This wizard configures messaging platforms in config.yaml.");
-    println!("Current platform status:");
+    println!("此向导在 config.yaml 中配置消息平台。");
+    println!("当前平台状态：");
     for (k, label) in platform_catalog {
         println!("  - {:<13} {}", label, enabled_flag(disk.platforms.get(*k)));
     }
     println!();
-    println!("Use SPACE to toggle platforms and ENTER to confirm.");
+    println!("用空格切换平台，Enter 确认。");
     let mut pre_selected: HashSet<usize> = HashSet::new();
     for (idx, (key, _)) in platform_catalog.iter().enumerate() {
         if disk
@@ -961,19 +961,19 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
         .map(|(key, label)| format!("{:<13} {}", label, enabled_flag(disk.platforms.get(*key))))
         .collect();
     let selected_result = hermes_cli::curses_checklist(
-        "Select platforms to configure",
+        "选择要配置的平台",
         &selection_items,
         &pre_selected,
         Some(&|selected| {
             if selected.is_empty() {
-                "none selected".to_string()
+                "未选择".to_string()
             } else {
-                format!("{} selected", selected.len())
+                format!("已选择 {} 项", selected.len())
             }
         }),
     );
     if !selected_result.confirmed {
-        println!("Gateway setup cancelled.");
+        println!("网关设置已取消。");
         return Ok(());
     }
     let mut selected: Vec<String> = selected_result
@@ -985,7 +985,7 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
     selected.sort();
     selected.dedup();
     if selected.is_empty() {
-        println!("No valid platforms selected.");
+        println!("未选择有效平台。");
         return Ok(());
     }
 
@@ -1010,7 +1010,7 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
         .map_err(|e| AgentError::Config(e.to_string()))?;
     for key in selected {
         println!();
-        println!("Configuring {}...", key);
+        println!("正在配置 {}…", key);
         match key.as_str() {
             "weixin" => {
                 let wx = disk
@@ -1018,8 +1018,8 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
                     .entry("weixin".to_string())
                     .or_insert_with(PlatformConfig::default);
                 wx.enabled = true;
-                println!("Direct message policy: 1)pairing 2)open 3)allowlist 4)disabled");
-                let dm_choice = prompt_line("Choose [1-4] (default 1): ").await?;
+                println!("私聊策略：1)配对 2)开放 3)白名单 4)禁用");
+                let dm_choice = prompt_line("选择 [1-4]（默认 1）：").await?;
                 match dm_choice.trim() {
                     "2" => {
                         wx.extra
@@ -1029,7 +1029,7 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
                     }
                     "3" => {
                         let ids = parse_csv_list(
-                            &prompt_line("Allowed Weixin user IDs (comma-separated): ").await?,
+                            &prompt_line("允许的微信用户 ID（逗号分隔）：").await?,
                         );
                         wx.extra
                             .insert("dm_policy".to_string(), serde_json::json!("allowlist"));
@@ -1053,8 +1053,8 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
                             .insert("allow_from".to_string(), serde_json::json!([]));
                     }
                 }
-                println!("Group policy: 1)disabled 2)open 3)allowlist");
-                let group_choice = prompt_line("Choose [1-3] (default 1): ").await?;
+                println!("群聊策略：1)禁用 2)开放 3)白名单");
+                let group_choice = prompt_line("选择 [1-3]（默认 1）：").await?;
                 match group_choice.trim() {
                     "2" => {
                         wx.extra
@@ -1064,7 +1064,7 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
                     }
                     "3" => {
                         let ids = parse_csv_list(
-                            &prompt_line("Allowed Weixin group IDs (comma-separated): ").await?,
+                            &prompt_line("允许的微信群 ID（逗号分隔）：").await?,
                         );
                         wx.extra
                             .insert("group_policy".to_string(), serde_json::json!("allowlist"));
@@ -1082,7 +1082,7 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
                             .insert("group_allow_from".to_string(), serde_json::json!([]));
                     }
                 }
-                let home = prompt_line("Weixin home channel (optional): ").await?;
+                let home = prompt_line("微信主频道（可选）：").await?;
                 if !home.trim().is_empty() {
                     wx.home_channel = Some(home.trim().to_string());
                 }
@@ -1093,7 +1093,7 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
                     .entry("telegram".to_string())
                     .or_insert_with(PlatformConfig::default);
                 tg.enabled = true;
-                let polling = prompt_yes_no("Telegram use polling mode?", true).await?;
+                let polling = prompt_yes_no("Telegram 使用轮询模式吗？", true).await?;
                 tg.extra
                     .insert("polling".to_string(), serde_json::Value::Bool(polling));
                 if !polling {
@@ -1102,7 +1102,7 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
                         tg.webhook_url = Some(webhook_url.trim().to_string());
                     }
                 }
-                let home = prompt_line("Telegram home channel (optional): ").await?;
+                let home = prompt_line("Telegram 主频道（可选）：").await?;
                 if !home.trim().is_empty() {
                     tg.home_channel = Some(home.trim().to_string());
                 }
@@ -1116,9 +1116,9 @@ async fn run_gateway_setup(cli: &Cli) -> Result<(), AgentError> {
         .map_err(|e| AgentError::Config(e.to_string()))?;
 
     println!();
-    println!("Gateway setup complete.");
-    println!("Config saved: {}", cfg_path.display());
-    println!("Next step: `reformed gateway start`");
+    println!("网关设置完成。");
+    println!("配置已保存：{}", cfg_path.display());
+    println!("下一步：`reformed gateway start`");
     Ok(())
 }
 

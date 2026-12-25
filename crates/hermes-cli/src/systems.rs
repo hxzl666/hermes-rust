@@ -188,37 +188,37 @@ fn report_output(value: &Value, json_only: bool, output: Option<&str>) -> Result
 
 fn print_human_status(report: &SystemStatusReport) {
     println!(
-        "Hermes system integrations: {}/{} implemented",
+        "Hermes 系统集成：{}/{} 已实现",
         report.implemented, report.total
     );
-    println!("Version: {}", report.version);
+    println!("版本：{}", report.version);
     for item in &report.items {
         println!(
-            "{}. {} [{}]\n   command: {}",
+            "{}. {} [{}]\n   命令：{}",
             item.id, item.system, item.status, item.command
         );
         for evidence in &item.evidence {
-            println!("   evidence: {evidence}");
+            println!("   证据：{evidence}");
         }
     }
 }
 
 fn print_human_release(report: &ReleaseGateReport) {
     println!(
-        "Hermes release gate inventory: {}",
+        "Hermes 发布门禁清单：{}",
         if report.passed { "pass" } else { "fail" }
     );
     for gate in &report.gates {
         println!("- {} [{}]: {}", gate.name, gate.status, gate.detail);
         if let Some(command) = &gate.command {
-            println!("  command: {command}");
+            println!("  命令：{command}");
         }
     }
 }
 
 fn print_human_replay(report: &ReplayReport) {
-    println!("Replay trace logs: {} file(s)", report.log_count);
-    println!("Directory: {}", report.replay_dir);
+    println!("回放轨迹日志：{} 个文件", report.log_count);
+    println!("目录：{}", report.replay_dir);
     for log in &report.logs {
         println!(
             "- {} entries={} parse_errors={} chain_breaks={}",
@@ -229,7 +229,7 @@ fn print_human_replay(report: &ReplayReport) {
 
 fn print_human_conformance(report: &ProtocolConformanceReport) {
     println!(
-        "{} conformance: {}",
+        "{} 一致性：{}",
         report.protocol,
         if report.passed { "pass" } else { "fail" }
     );
@@ -239,7 +239,7 @@ fn print_human_conformance(report: &ProtocolConformanceReport) {
 }
 
 fn print_human_matrix(value: &Value) {
-    println!("Provider/tool capability matrix");
+    println!("提供商/工具能力矩阵");
     if let Some(providers) = value.get("providers").and_then(Value::as_array) {
         for row in providers {
             println!(
@@ -312,7 +312,7 @@ pub async fn handle_cli_systems(options: SystemsCliOptions) -> Result<(), AgentE
             "card" | "show" | "" => {
                 let value = build_agent_card();
                 if !options.json_only {
-                    println!("Hermes agent card");
+                    println!("Hermes 智能体卡片");
                     println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
                 }
                 report_output(&value, options.json_only, output_ref)
@@ -757,7 +757,7 @@ fn serve_agent_card(host: &str, port: u16, once: bool) -> Result<(), AgentError>
         .local_addr()
         .map_err(|err| AgentError::Io(format!("read agent-card listener addr: {err}")))?;
     println!(
-        "Agent card server listening on http://{}{}",
+        "智能体卡片服务器监听于 http://{}{}",
         addr, AGENT_CARD_PATH
     );
     serve_agent_card_listener(&listener, once.then_some(1))

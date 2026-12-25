@@ -56,7 +56,7 @@ async fn reasoning_commands_update_display_and_rebuild_the_active_model_config()
         assert_eq!(reasoning_display_enabled(), expected == "ON");
     }
     let usage = command_output(&mut app, "/reasoning", &["set"]).await;
-    assert!(usage.starts_with("Usage: /reasoning set"));
+    assert!(usage.starts_with("用法：/reasoning set"));
 
     let previous = app.agent.clone();
     let previous_config = app.config.clone();

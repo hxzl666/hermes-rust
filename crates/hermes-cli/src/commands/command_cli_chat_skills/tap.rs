@@ -17,7 +17,7 @@
                 "add" => {
                     let url = extra.ok_or_else(|| {
                         hermes_core::AgentError::Config(
-                            "Missing tap URL. Usage: hermes skills tap add <url>".into(),
+                            "缺少tap 地址。 用法：hermes skills tap add <url>".into(),
                         )
                     })?;
                     let mut taps: Vec<String> = read_skill_taps(&taps_file);
@@ -32,7 +32,7 @@
                 "remove" => {
                     let url = extra.ok_or_else(|| {
                         hermes_core::AgentError::Config(
-                            "Missing tap URL. Usage: hermes skills tap remove <url>".into(),
+                            "缺少tap 地址。 用法：hermes skills tap remove <url>".into(),
                         )
                     })?;
                     if DEFAULT_SKILL_TAPS
@@ -57,7 +57,7 @@
                     }
                 }
                 _ => {
-                    println!("Usage: hermes skills tap list|add|remove [url]");
+                    println!("用法：hermes skills tap list|add|remove [url]");
                 }
             }
         }

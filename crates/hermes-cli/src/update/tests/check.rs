@@ -39,7 +39,7 @@ async fn update_command_reports_when_the_proxy_refuses_github() {
     );
     assert!(matches!(
         result,
-        Err(AgentError::Io(message)) if message.starts_with("Update check HTTP error for ")
+        Err(AgentError::Io(message)) if message.starts_with("检查更新时 HTTP 错误（")
     ));
 }
 
@@ -57,7 +57,7 @@ async fn release_check_names_the_repository_it_checked() {
                 "tag_name": format!(" v{current} "),
                 "html_url": release_url,
             })),
-            format!("Reformed Agent v{current} is up to date with the latest release of {repo}"),
+            format!("Reformed Agent v{current} 已是 {repo} 的最新 release"),
         ),
         (
             "/different",
@@ -66,12 +66,12 @@ async fn release_check_names_the_repository_it_checked() {
                 "name": "Preview",
                 "html_url": release_url,
             })),
-            format!("Latest release of {repo}: v999.0.0 (Preview), {release_url}"),
+            format!("{repo} 最新 release：v999.0.0（Preview），{release_url}"),
         ),
         (
             "/missing",
             ResponseTemplate::new(404),
-            format!("No published GitHub release found for repository '{repo}'"),
+            format!("未找到仓库 '{repo}' 已发布的 GitHub release"),
         ),
         (
             "/unavailable",
@@ -100,10 +100,10 @@ async fn release_check_names_the_repository_it_checked() {
         .await;
     let invalid = client.get(format!("{}/invalid", server.uri()));
     for (request, context) in [
-        (invalid, "Update check parse error:"),
+        (invalid, "检查更新时解析错误："),
         (
             client.get("not a URL"),
-            "Update check HTTP error for fixture/releases:",
+            "检查更新时 HTTP 错误（fixture/releases）：",
         ),
     ] {
         let error = check_release(request, repo).await.unwrap_err();

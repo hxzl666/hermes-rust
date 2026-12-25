@@ -56,7 +56,7 @@ async fn webhook_cli_test_sends_its_default_and_custom_payloads_to_loopback() {
         assert!(output.status.success(), "{args:?}: {stdout}");
         if args[0] == "test" {
             assert!(stdout.contains(&format!(
-                "Test POST {}/webhooks/fixture -> 202 Accepted",
+                "测试 POST {}/webhooks/fixture -> 202 Accepted",
                 server.uri()
             )));
             assert!(stdout.contains("fixture accepted"));

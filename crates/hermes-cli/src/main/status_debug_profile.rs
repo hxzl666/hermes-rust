@@ -1,9 +1,9 @@
 /// Handle `reformed status`.
 fn run_status(cli: Cli) -> Result<(), AgentError> {
-    println!("Reformed Agent — Status");
+    println!("Reformed Agent — 状态");
     println!("=====================\n");
 
-    println!("Version: {}", env!("CARGO_PKG_VERSION"));
+    println!("版本：{}", env!("CARGO_PKG_VERSION"));
 
     let config =
         load_config(cli.config_dir.as_deref()).map_err(|e| AgentError::Config(e.to_string()))?;
@@ -13,10 +13,10 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
         config.model.as_deref().unwrap_or("(default: gpt-5.5)")
     );
     println!(
-        "Personality: {}",
+        "人格：{}",
         config.personality.as_deref().unwrap_or("(none)")
     );
-    println!("Max turns: {}", config.max_turns);
+    println!("最大轮数：{}", config.max_turns);
 
     let enabled_platforms: Vec<&String> = config
         .platforms
@@ -25,10 +25,10 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
         .map(|(name, _)| name)
         .collect();
     if enabled_platforms.is_empty() {
-        println!("Platforms: (none enabled)");
+        println!("平台：（未启用任何）");
     } else {
         println!(
-            "Platforms: {}",
+            "平台：{}",
             enabled_platforms
                 .iter()
                 .map(|s| s.as_str())
@@ -38,7 +38,7 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
     }
 
     let config_dir = hermes_config::hermes_home();
-    println!("\nConfig dir: {}", config_dir.display());
+    println!("\n配置目录：{}", config_dir.display());
 
     let policy_mode = std::env::var("HERMES_TOOL_POLICY_MODE")
         .ok()
@@ -51,7 +51,7 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
     let policy_counters_path = default_tool_policy_counters_path();
     let policy_counters = load_tool_policy_counters(&policy_counters_path).unwrap_or_default();
     println!(
-        "Tool policy: mode={} preset={} counters(allow={}, deny={}, audit={}, simulate={}, would_block={})",
+        "工具策略：mode={} preset={} counters(allow={}, deny={}, audit={}, simulate={}, would_block={})",
         policy_mode,
         policy_preset,
         policy_counters.allow,
@@ -70,7 +70,7 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
             Some(v) => {
                 let summary = v.get("summary").cloned().unwrap_or_default();
                 println!(
-                    "Route health: overall={} entries={} avg_score={:.3}",
+                    "路由健康：overall={} entries={} avg_score={:.3}",
                     summary
                         .get("overall")
                         .and_then(|x| x.as_str())
@@ -84,13 +84,13 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
             }
             None => {
                 println!(
-                    "Route health: unavailable (failed to parse {})",
+                    "路由健康：不可用（解析 {} 失败）",
                     route_health_path.display()
                 );
             }
         }
     } else {
-        println!("Route health: (not generated) run `hermes route-health` to compute.");
+        println!("路由健康：（未生成）运行 `hermes route-health` 计算。");
     }
 
     // Check for active sessions
@@ -99,7 +99,7 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
         let count = std::fs::read_dir(&sessions_dir)
             .map(|entries| entries.filter_map(|e| e.ok()).count())
             .unwrap_or(0);
-        println!("Saved sessions: {}", count);
+        println!("已保存会话：{}", count);
     }
 
     // Check for profiles
@@ -124,9 +124,9 @@ fn run_status(cli: Cli) -> Result<(), AgentError> {
             })
             .unwrap_or_default();
         if profiles.is_empty() {
-            println!("Profiles: (none)");
+            println!("配置档：（无）");
         } else {
-            println!("Profiles: {}", profiles.join(", "));
+            println!("配置档：{}", profiles.join(", "));
         }
     }
 
@@ -457,10 +457,10 @@ async fn run_dashboard(
     };
     let url = format!("http://{}:{}/", display_host, port);
     println!(
-        "Dashboard config written to {} (api_server enabled).",
+        "仪表盘配置已写入 {}（api_server 已启用）。",
         cfg_path.display()
     );
-    println!("Dashboard URL: {}", url);
+    println!("仪表盘 URL：{}", url);
 
     if !no_open {
         let url_for_open = url.clone();
@@ -494,7 +494,7 @@ async fn open_dashboard_url_after_delay(
 ) {
     tokio::time::sleep(delay).await;
     if let Err(e) = opener(&url) {
-        eprintln!("Dashboard auto-open failed: {}", e);
+        eprintln!("仪表盘自动打开失败：{}", e);
     }
 }
 
@@ -523,7 +523,7 @@ async fn share_debug_report(
     tokio::fs::write(&path, &report)
         .await
         .map_err(|e| AgentError::Io(format!("write {}: {}", path.display(), e)))?;
-    println!("Debug report saved: {}", path.display());
+    println!("调试报告已保存：{}", path.display());
     if local {
         println!("{}", report);
         return Ok(());
@@ -537,7 +537,7 @@ async fn share_debug_report(
     {
         Ok(resp) if resp.status().is_success() => {
             let body = resp.text().await.unwrap_or_default();
-            println!("Shared debug report URL: {}", body.trim());
+            println!("已分享调试报告 URL：{}", body.trim());
             let _ = record_pending_paste(
                 reports_dir,
                 body.trim(),
@@ -547,14 +547,14 @@ async fn share_debug_report(
         }
         Ok(resp) => {
             println!(
-                "Debug share upload failed with status {}. Local report kept at {}",
+                "调试分享上传失败，状态 {}。本地报告保留在 {}",
                 resp.status(),
                 path.display()
             );
         }
         Err(e) => {
             println!(
-                "Debug share upload failed: {}. Local report kept at {}",
+                "调试分享上传失败：{}。本地报告保留在 {}",
                 e,
                 path.display()
             );
@@ -579,14 +579,14 @@ async fn run_debug(
     let pending_removed = best_effort_sweep_expired_pending_pastes(&reports_dir, now_unix);
     if pending_removed > 0 {
         println!(
-            "Pruned {} expired pending paste record(s).",
+            "已清理 {} 条过期的待粘贴记录。",
             pending_removed
         );
     }
     let removed = prune_old_debug_reports(&reports_dir, expire)?;
     if removed > 0 {
         println!(
-            "Pruned {} expired debug report(s) older than {} day(s).",
+            "已清理 {} 份超过 {} 天的过期调试报告。",
             removed, expire
         );
     }
@@ -618,9 +618,9 @@ async fn run_debug(
                 tokio::fs::remove_file(&path)
                     .await
                     .map_err(|e| AgentError::Io(format!("remove {}: {}", path.display(), e)))?;
-                println!("Removed debug report {}", path.display());
+                println!("已删除调试报告 {}", path.display());
             } else {
-                println!("Debug report not found: {}", path.display());
+                println!("未找到调试报告：{}", path.display());
             }
         }
         "list" => {
@@ -639,9 +639,9 @@ async fn run_debug(
             .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
             entries.sort();
             if entries.is_empty() {
-                println!("No debug reports in {}", reports_dir.display());
+                println!("{} 中没有调试报告", reports_dir.display());
             } else {
-                println!("Debug reports ({}):", reports_dir.display());
+                println!("调试报告（{}）：", reports_dir.display());
                 for p in entries {
                     println!("  {}", p.display());
                 }
@@ -659,8 +659,8 @@ async fn run_debug(
 
 fn report_tail_wait_status(status: std::io::Result<std::process::ExitStatus>) {
     match status {
-        Ok(s) if !s.success() => eprintln!("tail exited with status: {s}"),
-        Err(e) => eprintln!("Error waiting for tail: {e}"),
+        Ok(s) if !s.success() => eprintln!("tail 退出状态：{s}"),
+        Err(e) => eprintln!("等待 tail 出错：{e}"),
         Ok(_) => {}
     }
 }
@@ -674,13 +674,13 @@ async fn run_logs(cli: Cli, lines: u32, follow: bool) -> Result<(), AgentError> 
     let log_file = config_dir.join("logs").join("hermes.log");
 
     if !log_file.exists() {
-        println!("No log file found at: {}", log_file.display());
-        println!("Logs are written here during interactive sessions.");
+        println!("未找到日志文件：{}", log_file.display());
+        println!("交互式会话期间日志写到这里。");
         return Ok(());
     }
 
     if follow {
-        println!("Tailing {}... (Ctrl+C to stop)\n", log_file.display());
+        println!("正在跟踪 {}…（Ctrl+C 停止）\n", log_file.display());
         let mut child = tokio::process::Command::new("tail")
             .args(["-f", "-n", &lines.to_string()])
             .arg(&log_file)
@@ -691,7 +691,7 @@ async fn run_logs(cli: Cli, lines: u32, follow: bool) -> Result<(), AgentError> 
             status = child.wait() => report_tail_wait_status(status),
             _ = tokio::signal::ctrl_c() => {
                 child.kill().await.ok();
-                println!("\nStopped tailing logs.");
+                println!("\n已停止跟踪日志。");
             }
         }
     } else {
@@ -704,7 +704,7 @@ async fn run_logs(cli: Cli, lines: u32, follow: bool) -> Result<(), AgentError> 
             println!("{}", line);
         }
         println!(
-            "\n(Showing last {} of {} lines from {})",
+            "\n（显示最后 {} / {} 行，来自 {}）",
             all_lines.len() - start,
             all_lines.len(),
             log_file.display()
@@ -1114,13 +1114,13 @@ where
 {
     let display_path = profiles_dir.join(&target.filename);
     if !confirm(format!(
-        "Delete profile '{}' ({})?",
+        "删除配置档 '{}'（{}）吗？",
         resolved,
         display_path.display()
     ))
     .await?
     {
-        println!("Aborted.");
+        println!("已中止。");
         return Ok(None);
     }
     let dir = open_profiles_dir_nofollow(profiles_dir, requested, resolved)?;
@@ -1215,9 +1215,9 @@ async fn delete_profile_file(
             requested, resolved
         ))
     })?;
-    let prompt = format!("Delete profile '{}' ({})?", resolved, path.display());
+    let prompt = format!("删除配置档 '{}'（{}）吗？", resolved, path.display());
     if !confirm_profile_delete(prompt, yes).await? {
-        println!("Aborted.");
+        println!("已中止。");
         return Ok(None);
     }
     tokio::fs::remove_file(&path)
@@ -1330,7 +1330,7 @@ async fn delete_profile_action(
         return Ok(());
     };
     println!(
-        "Deleted profile '{}' ({})",
+        "已删除配置档 '{}'（{}）",
         resolved,
         display_path.display()
     );
@@ -1363,7 +1363,7 @@ async fn delete_profile_action(
         let _ = tokio::fs::remove_file(active_profile_marker_path(profiles_dir)).await;
     }
     println!(
-        "Deleted profile '{}' ({})",
+        "已删除配置档 '{}'（{}）",
         resolved,
         display_path.display()
     );
@@ -1479,8 +1479,8 @@ async fn run_profile(
                 .map_err(|e| AgentError::Config(e.to_string()))?;
             let active =
                 read_active_profile_name(&profiles_dir).unwrap_or_else(|| "(none)".to_string());
-            println!("Current profile:");
-            println!("  Active:      {}", active);
+            println!("当前配置档：");
+            println!("  当前：      {}", active);
             if let Some(label) = profile_alias_label(&aliases, &active) {
                 let (key, value) = label
                     .strip_prefix("alias: ")
@@ -1489,19 +1489,19 @@ async fn run_profile(
                 println!("  {key} {value}");
             }
             println!(
-                "  Model:       {}",
+                "  模型：       {}",
                 config.model.as_deref().unwrap_or("gpt-5.5")
             );
             println!(
-                "  Personality: {}",
+                "  人格： {}",
                 config.personality.as_deref().unwrap_or("default")
             );
-            println!("  Max turns:   {}", config.max_turns);
-            println!("\nUse `reformed profile list` to see all profiles.");
+            println!("  最大轮数：   {}", config.max_turns);
+            println!("\n用 `reformed profile list` 查看所有配置档。");
         }
         "list" => {
             if !profiles_dir.exists() {
-                println!("No profiles directory found. Run `reformed setup` first.");
+                println!("未找到配置档目录。请先运行 `reformed setup`。");
                 return Ok(());
             }
             let active = read_active_profile_name(&profiles_dir);
@@ -1530,9 +1530,9 @@ async fn run_profile(
             entries.sort();
 
             if entries.is_empty() {
-                println!("No profiles found. Create one with `reformed profile create <name>`.");
+                println!("未找到配置档。用 `reformed profile create <name>` 创建一个。");
             } else {
-                println!("Available profiles:");
+                println!("可用配置档：");
                 for name in &entries {
                     let marker = if active.as_deref() == Some(name.as_str()) {
                         "*"
@@ -1545,7 +1545,7 @@ async fn run_profile(
                     println!("{} {}{}", marker, name, alias);
                 }
                 if !aliases.is_empty() {
-                    println!("\nAliases:");
+                    println!("\n别名：");
                     for (alias, target) in &aliases {
                         println!("  {} -> {}", alias, target);
                     }
@@ -1645,7 +1645,7 @@ async fn run_profile(
 
             save_profile_yaml(&profile_path, &serde_yaml::Value::Mapping(out_map))?;
             println!(
-                "Created profile '{}' at {}",
+                "已在 {} 创建配置档 '{}'",
                 profile_name,
                 profile_path.display()
             );
@@ -1658,7 +1658,7 @@ async fn run_profile(
                 {
                     aliases.insert(alias.clone(), profile_name.clone());
                     save_profile_aliases(&aliases_path, &aliases)?;
-                    println!("Added alias '{}' -> '{}'.", alias, profile_name);
+                    println!("已添加别名 '{}' -> '{}'。", alias, profile_name);
                 }
             }
         }
@@ -1704,7 +1704,7 @@ async fn run_profile(
                 .map_err(|e| AgentError::Config(e.to_string()))?;
             write_active_profile_name(&profiles_dir, &resolved)?;
             println!(
-                "Activated profile '{}' (requested '{}').",
+                "已激活配置档 '{}'（请求的是 '{}'）。",
                 resolved, requested
             );
         }
@@ -1722,9 +1722,9 @@ async fn run_profile(
                 aliases = load_profile_aliases(&aliases_path)?;
                 if aliases.remove(alias.trim()).is_some() {
                     save_profile_aliases(&aliases_path, &aliases)?;
-                    println!("Removed alias '{}'.", alias.trim());
+                    println!("已删除别名 '{}'。", alias.trim());
                 } else {
-                    println!("Alias '{}' not found.", alias.trim());
+                    println!("未找到别名 '{}'。", alias.trim());
                 }
                 return Ok(());
             }
@@ -1749,7 +1749,7 @@ async fn run_profile(
             }
             aliases.insert(alias.trim().to_string(), resolved_target.clone());
             save_profile_aliases(&aliases_path, &aliases)?;
-            println!("Alias '{}' -> '{}'", alias.trim(), resolved_target);
+            println!("别名 '{}' -> '{}'", alias.trim(), resolved_target);
         }
         "rename" => {
             let old_requested = name.ok_or_else(|| {
@@ -1806,7 +1806,7 @@ async fn run_profile(
             if read_active_profile_name(&profiles_dir).as_deref() == Some(old_resolved.as_str()) {
                 write_active_profile_name(&profiles_dir, &new_name)?;
             }
-            println!("Renamed profile '{}' -> '{}'", old_resolved, new_name);
+            println!("已将配置档 '{}' 重命名为 '{}'", old_resolved, new_name);
         }
         "export" => {
             let target = if let Some(n) = name {
@@ -1835,7 +1835,7 @@ async fn run_profile(
             copied.await.map_err(|e| {
                 AgentError::Io(format!("copy {} -> {}: {}", source.display(), out, e))
             })?;
-            println!("Exported profile '{}' to {}", target, out);
+            println!("已将配置档 '{}' 导出到 {}", target, out);
         }
         "import" => {
             let source = name.ok_or_else(|| {
@@ -1896,18 +1896,18 @@ async fn run_profile(
                 {
                     aliases.insert(alias.clone(), target_name.clone());
                     save_profile_aliases(&aliases_path, &aliases)?;
-                    println!("Added alias '{}' -> '{}'.", alias, target_name);
+                    println!("已添加别名 '{}' -> '{}'。", alias, target_name);
                 }
             }
             println!(
-                "Imported profile '{}' from {}",
+                "已导入配置档 '{}'（来自 {}）",
                 target_name,
                 source_path.display()
             );
         }
         other => {
             println!(
-                "Unknown profile action: '{}'. Use list|show|create|use|delete|alias|rename|export|import.",
+                "未知的配置档操作：'{}'。请使用 list|show|create|use|delete|alias|rename|export|import。",
                 other
             );
         }

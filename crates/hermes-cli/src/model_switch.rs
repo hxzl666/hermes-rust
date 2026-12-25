@@ -41,11 +41,11 @@ include!("model_switch/catalog_cache.rs");
 pub fn normalize_provider_model(input: &str) -> Result<String, AgentError> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err(AgentError::Config("Model cannot be empty".to_string()));
+        return Err(AgentError::Config("模型不能为空".to_string()));
     }
     if trimmed.eq_ignore_ascii_case("list") || trimmed.eq_ignore_ascii_case("ls") {
         return Err(AgentError::Config(
-            "`hermes model list` is not a model setter. Run `hermes model` to list providers."
+            "`hermes model list` 不是模型设置命令。运行 `hermes model` 列出提供商。"
                 .to_string(),
         ));
     }
@@ -57,7 +57,7 @@ pub fn normalize_provider_model(input: &str) -> Result<String, AgentError> {
         })
     {
         return Err(AgentError::Config(format!(
-            "`{trimmed}` is a provider, not a model. Use `{canonical_provider}:<model-id>`."
+            "`{trimmed}` 是提供商，不是模型。请使用 `{canonical_provider}:<model-id>`。"
         )));
     }
     if trimmed.contains(':') {
@@ -95,12 +95,10 @@ pub fn format_stale_auxiliary_warning(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    let plural = if stale.len() == 1 { "" } else { "s" };
 
     Some(format!(
-        "Warning: {} auxiliary task{} ({}) still run on providers other than main '{}'. They will not follow this model switch. Reset with `hermes config set auxiliary.<task>.provider auto`.",
+        "警告：{} 个辅助任务（{}）仍运行在主提供商 '{}' 之外的提供商上，不会跟随本次模型切换。用 `hermes config set auxiliary.<task>.provider auto` 重置。",
         stale.len(),
-        plural,
         slots,
         main_provider
     ))
@@ -116,95 +114,95 @@ pub fn curated_provider_slugs() -> Vec<&'static str> {
 pub fn provider_picker_description(provider: &str) -> &'static str {
     match provider.trim().to_ascii_lowercase().as_str() {
         "alibaba-coding-plan" => {
-            "Alibaba Coding Plan (coding models via DashScope Coding Plan API)"
+            "Alibaba Coding Plan（通过 DashScope Coding Plan API 的编程模型）"
         }
         "google-gemini-cli" | "gemini-cli" | "gemini-oauth" => {
-            "Google Gemini via OAuth + Code Assist (Code Assist OAuth flow)"
+            "Google Gemini（OAuth + Code Assist，Code Assist OAuth 流程）"
         }
-        "kimi-coding" => "Kimi Coding Plan (api.kimi.com & Moonshot API)",
-        "kimi-coding-cn" => "Kimi / Moonshot China (Domestic direct API)",
+        "kimi-coding" => "Kimi Coding Plan（api.kimi.com 与 Moonshot API）",
+        "kimi-coding-cn" => "Kimi / Moonshot 中国（国内直连 API）",
         "lmstudio" | "lm-studio" | "lm_studio" => {
-            "LM Studio (local desktop OpenAI-compatible model server)"
+            "LM Studio（本地桌面 OpenAI 兼容模型服务器）"
         }
         "lmdeploy" | "lm-deploy" | "lm_deploy" => {
-            "LMDeploy (self-host OpenAI-compatible inference server)"
+            "LMDeploy（自托管 OpenAI 兼容推理服务器）"
         }
-        "localai" | "local-ai" | "local_ai" => "LocalAI (local/self-host OpenAI-compatible server)",
+        "localai" | "local-ai" | "local_ai" => "LocalAI（本地/自托管 OpenAI 兼容服务器）",
         "koboldcpp" | "kobold-cpp" | "kobold" => {
-            "KoboldCpp (single-binary local OpenAI-compatible server)"
+            "KoboldCpp（单二进制本地 OpenAI 兼容服务器）"
         }
         "text-generation-webui" | "text-generation-web-ui" | "textgen-webui" | "oobabooga" => {
-            "text-generation-webui / oobabooga (local OpenAI-compatible server)"
+            "text-generation-webui / oobabooga（本地 OpenAI 兼容服务器）"
         }
         "tabbyapi" | "tabby-api" | "exllama" | "exllamav2" => {
-            "TabbyAPI / ExLlamaV2 (local OpenAI-compatible server)"
+            "TabbyAPI / ExLlamaV2（本地 OpenAI 兼容服务器）"
         }
-        "minimax-cn" | "minimax_cn" => "MiniMax China (Domestic direct API)",
-        "xai-oauth" => "xAI Grok OAuth (SuperGrok / Premium+ subscription)",
+        "minimax-cn" | "minimax_cn" => "MiniMax 中国（国内直连 API）",
+        "xai-oauth" => "xAI Grok OAuth（SuperGrok / Premium+ 订阅）",
         "nous-api" | "nous_api" | "nousapi" | "nous-portal-api" => {
-            "Nous Portal API key (direct API key access to Nous inference)"
+            "Nous Portal API 密钥（用 API 密钥直连 Nous 推理）"
         }
         raw => match canonical_provider_id(raw).as_str() {
             "nous" => {
-                "Nous Portal (Everything your agent needs, 300+ models with bundled tool use)"
+                "Nous Portal（智能体所需的一切，300+ 模型含内置工具调用）"
             }
-            "openrouter" => "OpenRouter (Pay-per-use API aggregator)",
-            "moa" => "Mixture of Agents (virtual provider backed by Rust quorum fan-out)",
-            "novita" => "NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)",
-            "anthropic" => "Anthropic (Claude models via API key or Claude Code)",
-            "openai-codex" => "OpenAI Codex (Codex CLI via ChatGPT subscription or API key)",
-            "openai" => "OpenAI API (api.openai.com, API key)",
-            "qwen" => "Qwen Cloud / DashScope (Qwen + multi-provider)",
-            "qwen-oauth" => "Qwen OAuth (Reuses local Qwen CLI login)",
-            "xiaomi" => "Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)",
-            "tencent-tokenhub" => "Tencent TokenHub (Hy3 Preview via tokenhub.tencentmaas.com)",
-            "nvidia" => "NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)",
-            "copilot" => "GitHub Copilot (Uses GITHUB_TOKEN or gh auth token)",
-            "copilot-acp" => "GitHub Copilot ACP (Spawns copilot --acp --stdio)",
-            "huggingface" => "Hugging Face Inference Providers",
-            "gemini" => "Google AI Studio (Native Gemini API)",
+            "openrouter" => "OpenRouter（按量付费 API 聚合）",
+            "moa" => "Mixture of Agents（由 Rust quorum 扇出支撑的虚拟提供商）",
+            "novita" => "NovitaAI（云：模型 API、智能体沙箱、GPU 云）",
+            "anthropic" => "Anthropic（通过 API 密钥或 Claude Code 使用 Claude 模型）",
+            "openai-codex" => "OpenAI Codex（通过 ChatGPT 订阅或 API 密钥使用 Codex CLI）",
+            "openai" => "OpenAI API（api.openai.com，API 密钥）",
+            "qwen" => "Qwen Cloud / DashScope（Qwen + 多提供商）",
+            "qwen-oauth" => "Qwen OAuth（复用本地 Qwen CLI 登录）",
+            "xiaomi" => "Xiaomi MiMo（MiMo-V2.5 与 V2 模型：pro、omni、flash）",
+            "tencent-tokenhub" => "Tencent TokenHub（通过 tokenhub.tencentmaas.com 的 Hy3 Preview）",
+            "nvidia" => "NVIDIA NIM（通过 build.nvidia.com 或本地 NIM 的 Nemotron 模型）",
+            "copilot" => "GitHub Copilot（使用 GITHUB_TOKEN 或 gh auth token）",
+            "copilot-acp" => "GitHub Copilot ACP（启动 copilot --acp --stdio）",
+            "huggingface" => "Hugging Face 推理提供商",
+            "gemini" => "Google AI Studio（原生 Gemini API）",
             "vertex" => {
-                "Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)"
+                "Google Vertex AI（通过 GCP 的 Gemini；OAuth2 服务账号或 ADC，GCP 计费/配额）"
             }
-            "deepseek" => "DeepSeek (V3, R1, coder, direct API)",
-            "xai" => "xAI Grok (Direct API)",
-            "zai" => "Z.AI / GLM (Zhipu direct API)",
-            "kimi" => "Kimi Coding Plan (api.kimi.com & Moonshot API)",
-            "stepfun" => "StepFun Step Plan (Agent / coding models via Step Plan API)",
-            "minimax" => "MiniMax (Global direct API)",
-            "ollama-cloud" => "Ollama Cloud (Cloud-hosted open models, ollama.com)",
-            "arcee" => "Arcee AI (Trinity models, direct API)",
-            "deepinfra" => "DeepInfra (100+ open models, pay-per-use)",
-            "fireworks" => "Fireworks AI (OpenAI-compatible direct model API)",
-            "upstage" => "Upstage Solar (Solar API)",
-            "coreweave" => "CoreWeave Inference (OpenAI-compatible serverless inference)",
-            "together" => "Together AI (Chat models on Together AI)",
-            "reka" => "Reka (OpenAI-compatible API for open-weight models)",
-            "gmi" => "GMI Cloud (Multi-model direct API)",
-            "kilocode" => "Kilo Code (Kilo Gateway API)",
-            "opencode-zen" => "OpenCode Zen (Curated models, pay-as-you-go)",
-            "opencode-go" => "OpenCode Go (Open models subscription)",
-            "bedrock" => "AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)",
+            "deepseek" => "DeepSeek（V3、R1、coder，直连 API）",
+            "xai" => "xAI Grok（直连 API）",
+            "zai" => "Z.AI / GLM（智谱直连 API）",
+            "kimi" => "Kimi Coding Plan（api.kimi.com 与 Moonshot API）",
+            "stepfun" => "StepFun Step Plan（通过 Step Plan API 的智能体/编程模型）",
+            "minimax" => "MiniMax（全球直连 API）",
+            "ollama-cloud" => "Ollama Cloud（云托管开放模型，ollama.com）",
+            "arcee" => "Arcee AI（Trinity 模型，直连 API）",
+            "deepinfra" => "DeepInfra（100+ 开放模型，按量付费）",
+            "fireworks" => "Fireworks AI（OpenAI 兼容直连模型 API）",
+            "upstage" => "Upstage Solar（Solar API）",
+            "coreweave" => "CoreWeave Inference（OpenAI 兼容无服务器推理）",
+            "together" => "Together AI（Together AI 上的聊天模型）",
+            "reka" => "Reka（开放权重模型的 OpenAI 兼容 API）",
+            "gmi" => "GMI Cloud（多模型直连 API）",
+            "kilocode" => "Kilo Code（Kilo Gateway API）",
+            "opencode-zen" => "OpenCode Zen（精选模型，按量付费）",
+            "opencode-go" => "OpenCode Go（开放模型订阅）",
+            "bedrock" => "AWS Bedrock（Claude、Nova、Llama、DeepSeek；IAM 或 API 密钥）",
             "azure-foundry" => {
-                "Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)"
+                "Azure Foundry（OpenAI 风格或 Anthropic 风格端点，你的 Azure AI 部署）"
             }
-            "ai-gateway" => "Vercel AI Gateway (OpenAI-compatible gateway)",
-            "ollama-local" => "Ollama Local (local OpenAI-compatible server)",
-            "llama-cpp" => "llama.cpp Server (local OpenAI-compatible endpoint)",
-            "vllm" => "vLLM Server (local/self-host OpenAI-compatible endpoint)",
-            "mlx" => "MLX Server (Apple Silicon local endpoint)",
-            "apple-ane" => "Apple ANE Endpoint (private local endpoint)",
-            "sglang" => "SGLang Server (local/self-host OpenAI-compatible endpoint)",
-            "tgi" => "Text Generation Inference (local/self-host endpoint)",
-            "lmstudio" => "LM Studio (local desktop OpenAI-compatible model server)",
-            "lmdeploy" => "LMDeploy (self-host OpenAI-compatible inference server)",
-            "localai" => "LocalAI (local/self-host OpenAI-compatible server)",
-            "koboldcpp" => "KoboldCpp (single-binary local OpenAI-compatible server)",
+            "ai-gateway" => "Vercel AI Gateway（OpenAI 兼容网关）",
+            "ollama-local" => "Ollama Local（本地 OpenAI 兼容服务器）",
+            "llama-cpp" => "llama.cpp Server（本地 OpenAI 兼容端点）",
+            "vllm" => "vLLM Server（本地/自托管 OpenAI 兼容端点）",
+            "mlx" => "MLX Server（Apple Silicon 本地端点）",
+            "apple-ane" => "Apple ANE 端点（私有本地端点）",
+            "sglang" => "SGLang Server（本地/自托管 OpenAI 兼容端点）",
+            "tgi" => "Text Generation Inference（本地/自托管端点）",
+            "lmstudio" => "LM Studio（本地桌面 OpenAI 兼容模型服务器）",
+            "lmdeploy" => "LMDeploy（自托管 OpenAI 兼容推理服务器）",
+            "localai" => "LocalAI（本地/自托管 OpenAI 兼容服务器）",
+            "koboldcpp" => "KoboldCpp（单二进制本地 OpenAI 兼容服务器）",
             "text-generation-webui" => {
-                "text-generation-webui / oobabooga (local OpenAI-compatible server)"
+                "text-generation-webui / oobabooga（本地 OpenAI 兼容服务器）"
             }
-            "tabbyapi" => "TabbyAPI / ExLlamaV2 (local OpenAI-compatible server)",
-            _ => "Provider catalog entry",
+            "tabbyapi" => "TabbyAPI / ExLlamaV2（本地 OpenAI 兼容服务器）",
+            _ => "提供商目录条目",
         },
     }
 }
@@ -792,10 +790,10 @@ mod tests {
         ];
         let warning =
             super::format_stale_auxiliary_warning("openrouter", &stale).expect("stale warning");
-        assert!(warning.contains("Warning: 2 auxiliary tasks"));
+        assert!(warning.contains("警告：2 个辅助任务"));
         assert!(warning.contains("compression=nous/hermes-4"));
         assert!(warning.contains("curator=openai"));
-        assert!(warning.contains("main 'openrouter'"));
+        assert!(warning.contains("主提供商 'openrouter'"));
         assert!(warning.contains("auxiliary.<task>.provider auto"));
         assert!(super::format_stale_auxiliary_warning("openrouter", &[]).is_none());
     }
@@ -865,7 +863,7 @@ mod tests {
     fn moa_virtual_provider_is_listed_as_static_preset_catalog() {
         assert_eq!(provider_curated_models("moa"), &["default"]);
         assert_eq!(provider_curated_models("mixture-of-agents"), &["default"]);
-        assert!(provider_picker_description("moa").contains("virtual provider"));
+        assert!(provider_picker_description("moa").contains("虚拟提供商"));
         assert!(curated_provider_slugs().contains(&"moa"));
     }
 
@@ -997,12 +995,12 @@ mod tests {
 
     #[test]
     fn provider_picker_descriptions_match_refreshed_upstream_copy() {
-        assert!(provider_picker_description("nous").contains("300+ models"));
-        assert!(provider_picker_description("nous-api").contains("direct API key"));
-        assert!(provider_picker_description("openrouter").contains("Pay-per-use API aggregator"));
-        assert!(provider_picker_description("google-gemini-cli").contains("Code Assist OAuth flow"));
+        assert!(provider_picker_description("nous").contains("300+ 模型"));
+        assert!(provider_picker_description("nous-api").contains("API 密钥直连"));
+        assert!(provider_picker_description("openrouter").contains("按量付费 API 聚合"));
+        assert!(provider_picker_description("google-gemini-cli").contains("Code Assist OAuth 流程"));
         assert!(provider_picker_description("xai").contains("Grok"));
-        assert!(provider_picker_description("qwen-oauth").contains("Reuses local Qwen CLI login"));
+        assert!(provider_picker_description("qwen-oauth").contains("复用本地 Qwen CLI 登录"));
     }
 
     #[test]
@@ -1734,12 +1732,12 @@ mod tests {
         for (provider, description) in [
             (
                 "coreweave",
-                "CoreWeave Inference (OpenAI-compatible serverless inference)",
+                "CoreWeave Inference（OpenAI 兼容无服务器推理）",
             ),
-            ("together", "Together AI (Chat models on Together AI)"),
+            ("together", "Together AI（Together AI 上的聊天模型）"),
             (
                 "reka",
-                "Reka (OpenAI-compatible API for open-weight models)",
+                "Reka（开放权重模型的 OpenAI 兼容 API）",
             ),
         ] {
             assert_eq!(provider_picker_description(provider), description);

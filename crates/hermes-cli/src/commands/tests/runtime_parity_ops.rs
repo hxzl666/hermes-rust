@@ -311,7 +311,7 @@ fn test_memory_command_is_registered_completable_and_cataloged() {
     assert!(results.contains(&"/memory"));
     let catalog = render_command_catalog(Some("memory"));
     assert!(catalog.contains("/memory"));
-    assert!(catalog.contains("Show memory backend status"));
+    assert!(catalog.contains("显示记忆后端状态"));
 }
 
 #[tokio::test]
@@ -334,14 +334,14 @@ async fn command_palette_accepts_help_and_both_search_forms() {
         assert!(matches!(result, CommandResult::Handled));
         let output = latest_ui_assistant_text(&app);
         assert!(output.contains("Slash Command Palette"));
-        assert!(output.contains("Show memory backend status"));
-        assert!(output.contains("Learning journey timeline"));
+        assert!(output.contains("显示记忆后端状态"));
+        assert!(output.contains("学习历程时间线"));
         assert!(!output.contains("Filter:"));
     }
 
     let filtered: &[&[&str]] = &[
-        &["memory", "backend"],
-        &["SEARCH", "memory", "backend"],
+        &["记忆后端"],
+        &["SEARCH", "记忆后端"],
     ];
     for args in filtered {
         let result = handle_slash_command(&mut app, "/commands", args)
@@ -349,9 +349,9 @@ async fn command_palette_accepts_help_and_both_search_forms() {
             .expect("search command palette");
         assert!(matches!(result, CommandResult::Handled));
         let output = latest_ui_assistant_text(&app);
-        assert!(output.contains("Filter: `memory backend`"));
-        assert!(output.contains("Show memory backend status"));
-        assert!(!output.contains("Learning journey timeline"));
+        assert!(output.contains("Filter: `记忆后端`"));
+        assert!(output.contains("显示记忆后端状态"));
+        assert!(!output.contains("学习历程时间线"));
     }
 }
 
@@ -368,7 +368,7 @@ fn test_journey_command_is_registered_completable_and_cataloged() {
     assert!(alias_results.contains(&"/memory-graph"));
     let catalog = render_command_catalog(Some("journey"));
     assert!(catalog.contains("/journey"));
-    assert!(catalog.contains("Learning journey timeline"));
+    assert!(catalog.contains("学习历程时间线"));
 }
 
 #[tokio::test]

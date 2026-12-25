@@ -27,7 +27,7 @@ pub(super) fn package_manager(exe: &Path) -> Option<&'static str> {
     } else if under(&["/opt/local"]) {
         Some("MacPorts")
     } else if exe.parent().is_some_and(|dir| dir.ends_with(".cargo/bin")) {
-        Some("cargo (run `cargo install` again)")
+        Some("cargo（重新运行 `cargo install`）")
     } else if under(&[
         "/usr/bin",
         "/usr/sbin",
@@ -38,7 +38,7 @@ pub(super) fn package_manager(exe: &Path) -> Option<&'static str> {
         "/snap",
         "/var/lib/snapd",
     ]) {
-        Some("the system package manager")
+        Some("系统包管理器")
     } else {
         None
     }
@@ -60,11 +60,11 @@ pub(super) fn lock(dir: &Path) -> Result<Lock, AgentError> {
     match File::create_new(&path) {
         Ok(_) => Ok(Lock(path)),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(refused(format!(
-            "another update is running ({} exists); if none is, delete that file and try again",
+            "另一个更新正在运行（{} 存在）；如果没有，请删除该文件后重试",
             path.display()
         ))),
         Err(e) => Err(refused(format!(
-            "cannot write to {} ({e}); reinstall with scripts/install.sh --dir <folder you own>",
+            "无法写入 {}（{e}）；请用 scripts/install.sh --dir <你拥有的目录> 重新安装",
             dir.display()
         ))),
     }
@@ -73,7 +73,7 @@ pub(super) fn lock(dir: &Path) -> Result<Lock, AgentError> {
 /// Copies the archive's single regular file `hermes` into `out`; any other entry (path,
 /// link, device, duplicate or oversized) refuses the whole archive.
 pub(super) fn extract_binary(archive: &[u8], out: &mut File) -> Result<(), AgentError> {
-    let damaged = |e: std::io::Error| refused(format!("the release archive is damaged: {e}"));
+    let damaged = |e: std::io::Error| refused(format!("release 压缩包已损坏：{e}"));
     let mut found = false;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
     for entry in tar.entries().map_err(damaged)? {
@@ -88,8 +88,8 @@ pub(super) fn extract_binary(archive: &[u8], out: &mut File) -> Result<(), Agent
             || entry.size() > MAX_ARCHIVE_BYTES as u64
         {
             return Err(refused(format!(
-                "the release archive holds an unexpected entry {path:?}; \
-                 only one regular file named {PACKAGED_NAME} is allowed"
+                "release 压缩包包含意外条目 {path:?}； \
+                 只允许一个名为 {PACKAGED_NAME} 的普通文件"
             )));
         }
         found = true;
@@ -99,7 +99,7 @@ pub(super) fn extract_binary(archive: &[u8], out: &mut File) -> Result<(), Agent
         Ok(())
     } else {
         Err(refused(format!(
-            "the release archive has no {PACKAGED_NAME} binary"
+            "release 压缩包中没有 {PACKAGED_NAME} 二进制"
         )))
     }
 }
@@ -114,7 +114,7 @@ async fn reports_version(binary: &Path, version: &str, limit: Duration) -> Resul
         Ok(())
     } else {
         Err(format!(
-            "exited with {} and printed {:?}",
+            "退出状态 {}，输出 {:?}",
             output.status,
             printed.trim()
         ))
@@ -122,7 +122,7 @@ async fn reports_version(binary: &Path, version: &str, limit: Duration) -> Resul
 }
 
 fn unchanged(exe: &Path, what: impl std::fmt::Display) -> AgentError {
-    refused(format!("{what}; {} is unchanged", exe.display()))
+    refused(format!("{what}；{} 未更改", exe.display()))
 }
 
 /// Puts the verified `archive`'s binary at `exe` and returns where the old one is kept.
@@ -139,11 +139,11 @@ pub(super) async fn replace(
     // A process started from the old binary may reach this after another update has
     // replaced it; linking the new binary as the rollback copy would lose the old one.
     reports_version(exe, from, limit).await.map_err(|e| {
-        let what = format!("is no longer the v{from} binary that is running (it {e})");
+        let what = format!("已不是正在运行的 v{from} 二进制（它{e}）");
         unchanged(
             exe,
             format!(
-                "{} {what}; another update may have replaced it",
+                "{} {what}；可能已被另一个更新替换",
                 exe.display()
             ),
         )
@@ -151,7 +151,7 @@ pub(super) async fn replace(
     let staged = stage(exe, archive)?;
     reports_version(&staged, to, limit)
         .await
-        .map_err(|e| unchanged(exe, format!("the new binary {e}")))?;
+        .map_err(|e| unchanged(exe, format!("新二进制{e}")))?;
     swap(exe, &staged, &previous, rename)?;
     Ok(previous)
 }
@@ -165,7 +165,7 @@ fn rollback_path(exe: &Path) -> Result<PathBuf, AgentError> {
         return Err(unchanged(
             exe,
             format!(
-                "{} is a symbolic link; remove it so the rollback copy can go there",
+                "{} 是符号链接；请删除它，以便放置回滚副本",
                 previous.display()
             ),
         ));
@@ -180,10 +180,10 @@ fn stage(exe: &Path, archive: &[u8]) -> Result<tempfile::TempPath, AgentError> {
     let mut staging = tempfile::Builder::new()
         .prefix(".hermes-update-")
         .tempfile_in(dir)
-        .map_err(|e| unchanged(exe, format!("cannot stage ({e})")))?;
+        .map_err(|e| unchanged(exe, format!("无法暂存（{e}）")))?;
     extract_binary(archive, staging.as_file_mut())?;
     let permissions = std::fs::metadata(exe)
-        .map_err(|e| unchanged(exe, format!("cannot stage ({e})")))?
+        .map_err(|e| unchanged(exe, format!("无法暂存（{e}）")))?
         .permissions();
     #[cfg(unix)]
     let permissions = {
@@ -193,7 +193,7 @@ fn stage(exe: &Path, archive: &[u8]) -> Result<tempfile::TempPath, AgentError> {
     let file = staging.as_file();
     file.set_permissions(permissions)
         .and_then(|()| file.sync_all())
-        .map_err(|e| unchanged(exe, format!("cannot stage ({e})")))?;
+        .map_err(|e| unchanged(exe, format!("无法暂存（{e}）")))?;
     // Closed before it runs: an executable still open for writing cannot start.
     Ok(staging.into_temp_path())
 }
@@ -210,7 +210,7 @@ fn swap(
     let kept = tempfile::Builder::new()
         .prefix(".hermes-previous-")
         .make_in(dir, |link| std::fs::hard_link(exe, link))
-        .map_err(|e| unchanged(exe, format!("could not keep a rollback copy ({e})")))?
+        .map_err(|e| unchanged(exe, format!("无法保留回滚副本（{e}）")))?
         .into_temp_path();
     // An older rollback copy stays under another name until the new binary is in place.
     let older = tempfile::Builder::new()
@@ -220,7 +220,7 @@ fn swap(
         .map(|link| link.into_temp_path());
     let temp = kept.to_path_buf();
     kept.persist(previous).map_err(|e| {
-        let what = format!("could not keep a rollback copy at {}", previous.display());
+        let what = format!("无法在 {} 保留回滚副本", previous.display());
         unchanged(exe, format!("{what} ({})", e.error))
     })?;
     // Renaming onto a link to the same file does nothing and leaves the temporary name.
@@ -231,7 +231,7 @@ fn swap(
             let _ = older.persist(previous);
             let _ = std::fs::remove_file(&aside);
         }
-        let what = format!("could not move the new binary into place ({e})");
+        let what = format!("无法将新二进制移到目标位置（{e}）");
         unchanged(exe, what)
     })?;
     // Makes the rename durable; a failure here changes nothing already done.
@@ -248,7 +248,7 @@ pub(super) fn separate_commands(exe: &Path) -> String {
         let command = exe.with_file_name(name);
         if std::fs::canonicalize(&command).is_ok_and(|target| target != exe) {
             notes.push_str(&format!(
-                "\n{} is a separate file and was not updated.",
+                "\n{} 是独立文件，未被更新。",
                 command.display()
             ));
         }

@@ -9,11 +9,11 @@ fn format_catalog_cache_badge(verified: bool, age_secs: Option<u64>) -> &'static
 }
 
 fn print_model_provider_catalog(entries: &[hermes_cli::model_switch::ProviderCatalogEntry]) {
-    println!("\nAvailable providers:");
+    println!("\n可用提供商：");
     if entries.is_empty() {
         println!("  openai       — OpenAI (gpt-5.5, gpt-5.5-pro, ...)");
         println!("  anthropic    — Anthropic (claude-3-5-sonnet, claude-3-opus, ...)");
-        println!("  openrouter   — OpenRouter (multi-provider routing)");
+        println!("  openrouter   — OpenRouter（多提供商路由）");
         println!("  stepfun      — Step Plan / StepFun (step-3.5-flash, ...)");
         return;
     }
@@ -68,20 +68,20 @@ async fn run_model(cli: Cli, provider_model: Option<String>) -> Result<(), Agent
                 .map_err(|e| AgentError::Config(e.to_string()))?;
             let main_provider = provider_slug_from_provider_model(&normalized).to_string();
             let stale_aux = disk.stale_auxiliary_assignments_for_main_provider(&main_provider);
-            println!("Model switched to: {}", normalized);
-            println!("Persisted default model in {}.", cfg_path.display());
+            println!("模型已切换为：{}", normalized);
+            println!("已将默认模型持久化到 {}。", cfg_path.display());
             if let Some(warning) = format_stale_auxiliary_warning(&main_provider, &stale_aux) {
                 println!("{warning}");
             }
         }
         None => {
             let current = config.model.as_deref().unwrap_or("gpt-5.5");
-            println!("Current model: {}", current);
+            println!("当前模型：{}", current);
 
             // List providers with merged models.dev-aware previews.
             let entries = provider_catalog_entries_for_config(&config).await;
             print_model_provider_catalog(&entries);
-            println!("\nUsage: reformed model <provider>:<model>");
+            println!("\n用法：reformed model <provider>:<model>");
         }
     }
     Ok(())
@@ -130,10 +130,10 @@ async fn run_computer_use(
                     })
                 );
             } else if available {
-                println!("cua-driver: available ({driver_cmd})");
+                println!("cua-driver：可用（{driver_cmd}）");
                 println!("  doctor: hermes computer-use doctor");
             } else {
-                println!("cua-driver: not installed or not on PATH (looked for {driver_cmd})");
+                println!("cua-driver：未安装或不在 PATH 中（查找的是 {driver_cmd}）");
                 println!("{}", computer_use_install_hint());
             }
             Ok(())
@@ -151,7 +151,7 @@ async fn run_computer_use(
                         })
                     );
                 } else {
-                    println!("cua-driver: not installed or not on PATH (looked for {driver_cmd})");
+                    println!("cua-driver：未安装或不在 PATH 中（查找的是 {driver_cmd}）");
                     println!("{}", computer_use_install_hint());
                 }
                 return Ok(());
@@ -192,8 +192,8 @@ async fn run_computer_use(
                     })
                 );
             } else {
-                println!("driver command: {driver_cmd}");
-                println!("MCP invocation: {} {}", command, args.join(" "));
+                println!("驱动命令：{driver_cmd}");
+                println!("MCP 调用：{} {}", command, args.join(" "));
             }
             Ok(())
         }
@@ -275,10 +275,10 @@ async fn run_optional_setup_sections(
     current_config: &GatewayConfig,
 ) -> Result<(), AgentError> {
     let items = vec![
-        "Messaging platforms (gateway setup wizard)".to_string(),
-        "Tools (interactive enable/disable checklist)".to_string(),
-        "Memory backend setup (initialize MEMORY.md/USER.md)".to_string(),
-        "Sentrux MCP setup (quality workflow backend)".to_string(),
+        "消息平台（网关设置向导）".to_string(),
+        "工具（交互式启用/禁用清单）".to_string(),
+        "记忆后端设置（初始化 MEMORY.md/USER.md）".to_string(),
+        "Sentrux MCP 设置（质量工作流后端）".to_string(),
     ];
     let mut pre_selected: HashSet<usize> = HashSet::new();
     if current_config.platforms.values().any(|p| p.enabled) {
@@ -306,32 +306,32 @@ async fn run_optional_setup_sections(
     }
 
     let selected = hermes_cli::curses_checklist(
-        "Optional setup sections",
+        "可选设置部分",
         &items,
         &pre_selected,
         Some(&|choice| {
             if choice.is_empty() {
-                "none selected".to_string()
+                "未选择".to_string()
             } else {
-                format!("{} selected", choice.len())
+                format!("已选择 {} 项", choice.len())
             }
         }),
     );
     if !selected.confirmed {
-        println!("Skipped optional setup sections.");
+        println!("已跳过可选设置部分。");
         return Ok(());
     }
     let mut order: Vec<usize> = selected.selected.iter().copied().collect();
     order.sort_unstable();
     for idx in order {
         if idx == 0 {
-            println!("\nOpening gateway setup...");
+            println!("\n正在打开网关设置…");
             run_gateway_setup(cli).await?;
         } else if idx == 1 {
-            println!("\nOpening tools setup...");
+            println!("\n正在打开工具设置…");
             run_tools_setup_wizard(cli).await?;
         } else if idx == 2 {
-            println!("\nOpening memory setup...");
+            println!("\n正在打开记忆设置…");
             hermes_cli::commands::handle_cli_memory(
                 Some("setup".to_string()),
                 None,
@@ -339,7 +339,7 @@ async fn run_optional_setup_sections(
             )
             .await?;
         } else {
-            println!("\nOpening sentrux MCP setup...");
+            println!("\n正在打开 sentrux MCP 设置…");
             hermes_cli::commands::handle_cli_mcp(
                 Some("sentrux-setup".to_string()),
                 None,

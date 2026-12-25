@@ -138,7 +138,7 @@ async fn mission_trading_views_render_the_saved_report() {
             &["[p1] fixture-project :: Review snapshot", "cmd: fixture-review", "why: fixture mismatch"],
         ),
         (&["trading", "sources"], &["fixture-project:notes found=true items=2 path=fixture-notes"]),
-        (&["trading", "unknown"], &["Usage: /mission trading"]),
+        (&["trading", "unknown"], &["用法：/mission trading"]),
     ] {
         let output = command_output(&mut app, "/mission", args).await;
         for &fragment in expected {
@@ -345,7 +345,7 @@ async fn mission_commands_recover_and_deduplicate_the_isolated_queue() {
         "{initialized}"
     );
     let usage = command_output(&mut app, "/mission", &["enqueue", "fixture-loop"]).await;
-    assert!(usage.contains("Usage: /mission enqueue"), "{usage}");
+    assert!(usage.contains("用法：/mission enqueue"), "{usage}");
 
     for _ in 0..2 {
         let queued = command_output(

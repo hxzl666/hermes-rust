@@ -428,7 +428,7 @@ async fn reliability_guard_routes_both_loops_to_backup_after_tool_failures() {
         let agent = AgentLoop::new(config, Arc::new(tools), provider.clone()).with_callbacks(
             AgentCallbacks {
                 status_callback: Some(Arc::new(move |kind, message| {
-                    if kind == "lifecycle" && message.starts_with("Reliability guard switching") {
+                    if kind == "lifecycle" && message.starts_with("可靠性守护") {
                         recorded.lock().unwrap().push(message.to_owned());
                     }
                 })),
@@ -472,7 +472,7 @@ async fn reliability_guard_routes_both_loops_to_backup_after_tool_failures() {
         assert_eq!(
             notices.lock().unwrap().as_slice(),
             [format!(
-                "Reliability guard switching route to `openai:{BACKUP_MODEL}` after degradation."
+                "可靠性守护：线路降级，已切换到 `openai:{BACKUP_MODEL}`。"
             )]
         );
         let last = result.messages.last().unwrap();

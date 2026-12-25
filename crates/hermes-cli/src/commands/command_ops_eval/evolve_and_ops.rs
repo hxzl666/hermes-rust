@@ -135,7 +135,7 @@ fn handle_simulate_command(app: &mut App, args: &[&str]) -> Result<CommandResult
 
     let tool_name = args[0].trim();
     if tool_name.is_empty() {
-        emit_command_output(app, "Usage: /simulate <tool_name> [json-params]");
+        emit_command_output(app, "用法：/simulate <tool_name> [json-params]");
         return Ok(CommandResult::Handled);
     }
     let params = if args.len() > 1 {
@@ -312,7 +312,7 @@ fn handle_ops_budget_command(app: &mut App, args: &[&str]) -> Result<CommandResu
             let Some(profile) = RepoReviewBudgetProfile::parse(profile_raw) else {
                 emit_command_output(
                     app,
-                    "Usage: /ops budget [status|list|balanced|aggressive|relaxed|off|clear]",
+                    "用法：/ops budget [status|list|balanced|aggressive|relaxed|off|clear]",
                 );
                 return Ok(CommandResult::Handled);
             };
@@ -376,7 +376,7 @@ fn handle_ops_tool_profile_command(
     if !matches!(next.as_str(), "off" | "balanced" | "focus") {
         emit_command_output(
             app,
-            "Usage: /ops tool-profile [status|list|off|balanced|focus|clear]",
+            "用法：/ops tool-profile [status|list|off|balanced|focus|clear]",
         );
         return Ok(CommandResult::Handled);
     }
@@ -445,7 +445,7 @@ async fn handle_ops_eval_command(
             Ok(CommandResult::Handled)
         }
         _ => {
-            emit_command_output(app, "Usage: /ops eval [status|run|latest]");
+            emit_command_output(app, "用法：/ops eval [status|run|latest]");
             Ok(CommandResult::Handled)
         }
     }
@@ -531,7 +531,7 @@ async fn handle_qos_command(app: &mut App, args: &[&str]) -> Result<CommandResul
                     .await?
                 }
                 _ => {
-                    emit_command_output(app, "Usage: /qos autotune [plan|apply]");
+                    emit_command_output(app, "用法：/qos autotune [plan|apply]");
                     return Ok(CommandResult::Handled);
                 }
             };
@@ -539,7 +539,7 @@ async fn handle_qos_command(app: &mut App, args: &[&str]) -> Result<CommandResul
             Ok(CommandResult::Handled)
         }
         _ => {
-            emit_command_output(app, "Usage: /qos [status|health|autotune [plan|apply]]");
+            emit_command_output(app, "用法：/qos [status|health|autotune [plan|apply]]");
             Ok(CommandResult::Handled)
         }
     }
@@ -568,7 +568,7 @@ fn handle_ops_skills_tier_command(
     let Some(next) = SkillsExecutionTier::parse(args[0]) else {
         emit_command_output(
             app,
-            "Usage: /ops skills-tier [status|trusted|balanced|open]",
+            "用法：/ops skills-tier [status|trusted|balanced|open]",
         );
         return Ok(CommandResult::Handled);
     };
@@ -665,7 +665,7 @@ async fn handle_ops_gate_with_root(
             Ok(CommandResult::Handled)
         }
         _ => {
-            emit_command_output(app, "Usage: /ops gate [status|eval|elite|slo]");
+            emit_command_output(app, "用法：/ops gate [status|eval|elite|slo]");
             Ok(CommandResult::Handled)
         }
     }
@@ -752,7 +752,7 @@ async fn handle_ops_evolve_with_root(
             Ok(CommandResult::Handled)
         }
         _ => {
-            emit_command_output(app, "Usage: /ops evolve [status|run|recommend]");
+            emit_command_output(app, "用法：/ops evolve [status|run|recommend]");
             Ok(CommandResult::Handled)
         }
     }
@@ -943,7 +943,7 @@ async fn handle_ops_autopilot_with_root(
         _ => {
             emit_command_output(
                 app,
-                "Usage: /ops autopilot [status|run|recommend|apply|profile [status|list|balanced|throughput|quality|reliability|safety]|mode [status|list|off|advisory|enforce]|clear]",
+                "用法：/ops autopilot [status|run|recommend|apply|profile [status|list|balanced|throughput|quality|reliability|safety]|mode [status|list|off|advisory|enforce]|clear]",
             );
             Ok(CommandResult::Handled)
         }
@@ -1147,7 +1147,7 @@ async fn handle_ops_command(app: &mut App, args: &[&str]) -> Result<CommandResul
         "help" => {
             emit_command_output(
                 app,
-                "Operator control plane commands:\n\
+                "运维控制面命令：\n\
                  - /ops status\n\
                  - /ops model [provider|provider:model]\n\
                  - /ops mode [status|list|strict|standard|dev]\n\

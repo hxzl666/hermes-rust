@@ -406,21 +406,21 @@ fn handle_compress_rules_command(
             let Some(plane_name) = args.get(1).copied() else {
                 emit_command_output(
                     app,
-                    "Usage: /compress rules set <user|project> <key> <value>",
+                    "用法：/compress rules set <user|project> <key> <value>",
                 );
                 return Ok(CommandResult::Handled);
             };
             let Some(key) = args.get(2).copied() else {
                 emit_command_output(
                     app,
-                    "Usage: /compress rules set <user|project> <key> <value>",
+                    "用法：/compress rules set <user|project> <key> <value>",
                 );
                 return Ok(CommandResult::Handled);
             };
             let Some(value_raw) = args.get(3).copied() else {
                 emit_command_output(
                     app,
-                    "Usage: /compress rules set <user|project> <key> <value>",
+                    "用法：/compress rules set <user|project> <key> <value>",
                 );
                 return Ok(CommandResult::Handled);
             };
@@ -451,7 +451,7 @@ fn handle_compress_rules_command(
         }
         "clear" => {
             let Some(plane_name) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /compress rules clear <user|project>");
+                emit_command_output(app, "用法：/compress rules clear <user|project>");
                 return Ok(CommandResult::Handled);
             };
             let target = plane_name.trim().to_ascii_lowercase();
@@ -472,7 +472,7 @@ fn handle_compress_rules_command(
         }
         _ => emit_command_output(
             app,
-            "Usage: /compress rules [status|preview|recommend|autotune [apply [user|project]]|apply|set <user|project> <key> <value>|clear <user|project>]",
+            "用法：/compress rules [status|preview|recommend|autotune [apply [user|project]]|apply|set <user|project> <key> <value>|clear <user|project>]",
         ),
     }
     Ok(CommandResult::Handled)

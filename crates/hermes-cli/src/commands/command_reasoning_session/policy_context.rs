@@ -126,7 +126,7 @@ fn handle_policy_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
         return Ok(CommandResult::Handled);
     }
 
-    emit_command_output(app, "Usage: /policy [status|list|strict|standard|dev]");
+    emit_command_output(app, "用法：/policy [status|list|strict|standard|dev]");
     Ok(CommandResult::Handled)
 }
 
@@ -336,7 +336,7 @@ fn handle_context_command(app: &mut App, args: &[&str]) -> Result<CommandResult,
         _ => {
             emit_command_output(
                 app,
-                "Usage: /context [status|breakdown|compress]\nAlias: /summary -> /recap",
+                "用法：/context [status|breakdown|compress]\nAlias: /summary -> /recap",
             );
         }
     }
@@ -410,7 +410,7 @@ async fn handle_auth_command(app: &mut App, args: &[&str]) -> Result<CommandResu
         }
         _ => emit_command_output(
             app,
-            "Usage: /auth [status|verify|refresh]\n- status: show active provider auth state\n- verify: passive credential hydration + verification\n- refresh: force OAuth/session token refresh",
+            "用法：/auth [status|verify|refresh]\n- status: show active provider auth state\n- verify: passive credential hydration + verification\n- refresh: force OAuth/session token refresh",
         ),
     }
     Ok(CommandResult::Handled)
@@ -466,7 +466,7 @@ fn handle_telemetry_command(app: &mut App, args: &[&str]) -> Result<CommandResul
     } else if action != "status" {
         emit_command_output(
             app,
-            "Usage: /telemetry [status|lane]\n- status: session/provider + gate snapshots\n- lane: status plus TUI activity-lane controls",
+            "用法：/telemetry [status|lane]\n- status: session/provider + gate snapshots\n- lane: status plus TUI activity-lane controls",
         );
         return Ok(CommandResult::Handled);
     }
@@ -483,7 +483,7 @@ fn handle_runbook_command(app: &mut App, args: &[&str]) -> Result<CommandResult,
     }
     if action == "show" {
         let Some(name) = args.get(1).map(|v| v.to_ascii_lowercase()) else {
-            emit_command_output(app, "Usage: /runbook show <name>");
+            emit_command_output(app, "用法：/runbook show <name>");
             return Ok(CommandResult::Handled);
         };
         let Some(runbook) = hermes_tools::tools::runbook::find_runbook(&name) else {
@@ -499,7 +499,7 @@ fn handle_runbook_command(app: &mut App, args: &[&str]) -> Result<CommandResult,
         emit_command_output(app, hermes_tools::tools::runbook::render_runbook(runbook));
         return Ok(CommandResult::Handled);
     }
-    emit_command_output(app, "Usage: /runbook [list|show <name>]");
+    emit_command_output(app, "用法：/runbook [list|show <name>]");
     Ok(CommandResult::Handled)
 }
 
@@ -548,7 +548,7 @@ fn handle_runtime_ui_mode_command(
                     first
                 };
                 if requested.trim().is_empty() {
-                    "Usage: `/skin list` or `/skin <name>`".to_string()
+                    "用法：`/skin list` or `/skin <name>`".to_string()
                 } else if let Some(canonical) = canonical_skin_name(requested) {
                     std::env::set_var("HERMES_THEME", canonical);
                     app.request_theme_change(canonical);
@@ -652,7 +652,7 @@ fn handle_pet_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
                 emit_command_output(
                     app,
                     format!(
-                        "Usage: /pet set <species>\nAvailable species: {}",
+                        "用法：/pet set <species>\nAvailable species: {}",
                         PetSettings::species_catalog().join(", ")
                     ),
                 );
@@ -678,7 +678,7 @@ fn handle_pet_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
                 emit_command_output(
                     app,
                     format!(
-                        "Usage: /pet mood <mood>\nAvailable moods: {}",
+                        "用法：/pet mood <mood>\nAvailable moods: {}",
                         PetSettings::mood_catalog().join(", ")
                     ),
                 );
@@ -701,7 +701,7 @@ fn handle_pet_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
         }
         "dock" => {
             let Some(raw) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /pet dock <left|right>");
+                emit_command_output(app, "用法：/pet dock <left|right>");
                 return Ok(CommandResult::Handled);
             };
             if let Some(dock) = parse_pet_dock(raw) {
@@ -709,12 +709,12 @@ fn handle_pet_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
                 app.set_pet_settings(settings.clone())?;
                 emit_command_output(app, render_pet_status(&settings));
             } else {
-                emit_command_output(app, "Usage: /pet dock <left|right>");
+                emit_command_output(app, "用法：/pet dock <left|right>");
             }
         }
         "speed" => {
             let Some(raw) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /pet speed <ms>");
+                emit_command_output(app, "用法：/pet speed <ms>");
                 return Ok(CommandResult::Handled);
             };
             match raw.trim().parse::<u64>() {
@@ -723,12 +723,12 @@ fn handle_pet_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
                     app.set_pet_settings(settings.clone())?;
                     emit_command_output(app, render_pet_status(&settings));
                 }
-                Err(_) => emit_command_output(app, "Usage: /pet speed <ms>"),
+                Err(_) => emit_command_output(app, "用法：/pet speed <ms>"),
             }
         }
         _ => emit_command_output(
             app,
-            "Usage: /pet [status|on|off|toggle|wake|tuck|list|set <species>|mood <mood>|dock <left|right>|speed <ms>]",
+            "用法：/pet [status|on|off|toggle|wake|tuck|list|set <species>|mood <mood>|dock <left|right>|speed <ms>]",
         ),
     }
 

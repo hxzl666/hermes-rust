@@ -86,7 +86,7 @@ async fn profile_rename_preserves_active_selection_alias_and_exported_content() 
         0
     )
     .await
-    .contains("Added alias 'field' -> 'survey'."));
+    .contains("已添加别名 'field' -> 'survey'."));
     let imported = fs::read(&survey).unwrap();
     fs::write(&input, "name: replacement\nmodel: offline:replacement\n").unwrap();
     assert!(command(root, &["profile", "import", "survey.yaml"], 1)
@@ -176,7 +176,7 @@ async fn profile_rename_preserves_active_selection_alias_and_exported_content() 
     let saved_aliases = fs::read(&aliases).unwrap();
     let refused = command(root, &["profile", "delete", "field"], 0).await;
     assert!(refused.contains("Delete profile 'notebook'"), "{refused}");
-    assert!(refused.contains("Aborted."), "{refused}");
+    assert!(refused.contains("已中止。"), "{refused}");
     assert_eq!(fs::read(&notebook).unwrap(), saved_profile);
     assert_eq!(fs::read(&aliases).unwrap(), saved_aliases);
     assert_eq!(fs::read_to_string(&marker).unwrap().trim(), "notebook");
@@ -227,7 +227,7 @@ async fn diagnostics_list_and_remove_local_reports_and_read_recent_logs() {
     fs::write(&report, "Synthetic survey report\n").unwrap();
     fs::write(&other, "Synthetic archive report\n").unwrap();
     let listing = command(root, &["debug", "list"], 0).await;
-    assert!(listing.contains("Debug reports ("));
+    assert!(listing.contains("调试报告（"));
     let listed: Vec<_> = listing
         .lines()
         .filter_map(|line| Path::new(line.trim()).file_name()?.to_str())
@@ -323,7 +323,7 @@ async fn doctor_snapshot_verification_detects_tampering_and_key_rotation() {
     )
     .await;
     assert!(signed.contains("Doctor snapshot: doctor.json"));
-    assert!(signed.contains("Snapshot signature: doctor.json.sig.json"));
+    assert!(signed.contains("快照签名：doctor.json.sig.json"));
     let snapshot_path = root.join(snapshot);
     let original = fs::read(&snapshot_path).unwrap();
     let report: Value = serde_json::from_slice(&original).unwrap();
@@ -353,7 +353,7 @@ async fn doctor_snapshot_verification_detects_tampering_and_key_rotation() {
     fs::write(&snapshot_path, original).unwrap();
 
     let rotation = command(root, &["rotate-provenance-key"], 0).await;
-    assert!(rotation.contains("Rotated provenance signing key."));
+    assert!(rotation.contains("已轮换来源签名密钥。"));
     assert!(rotation.contains("Archived previous key:"));
     let after_rotation: Value = serde_json::from_str(&command(root, &verify, 0).await).unwrap();
     assert_eq!(after_rotation["ok"], false);

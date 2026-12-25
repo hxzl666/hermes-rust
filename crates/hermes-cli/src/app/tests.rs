@@ -611,7 +611,7 @@ mod tests {
         let err = app
             .try_switch_model("moa:unknown")
             .expect_err("unsupported preset should fail closed");
-        assert!(err.to_string().contains("unsupported MoA preset"));
+        assert!(err.to_string().contains("不支持的 MoA 预设"));
         assert_eq!(app.current_model, "moa:default");
 
         for (key, value) in saved_env {

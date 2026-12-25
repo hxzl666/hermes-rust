@@ -196,9 +196,9 @@
 
         for (args, expected) in [
             (&["catalog"][..], "No new catalog automations"),
-            (&["accept"][..], "Usage: /suggestions accept <number|id>"),
+            (&["accept"][..], "用法：/suggestions accept <number|id>"),
             (&["accept", "missing"][..], "No pending suggestion matches 'missing'"),
-            (&["dismiss"][..], "Usage: /suggestions dismiss <number|id>"),
+            (&["dismiss"][..], "用法：/suggestions dismiss <number|id>"),
             (&["dismiss", "missing"][..], "No pending suggestion matches 'missing'"),
         ] {
             let result = handle_slash_command(&mut app, "/suggestions", args)
@@ -419,7 +419,7 @@
 
         handle_handoff_command(&mut app, &[]).expect("handoff usage");
         let usage = latest_ui_assistant_text(&app);
-        assert!(usage.contains("Usage: /handoff <platform>"));
+        assert!(usage.contains("用法：/handoff <platform>"));
 
         handle_handoff_command(&mut app, &["pagerduty"]).expect("handoff unknown platform");
         let unknown = latest_ui_assistant_text(&app);
@@ -891,16 +891,16 @@
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, saved).unwrap();
         let mut app = build_test_app_with_stream(&home).await;
-        let usage = "Usage: /compress rules set <user|project> <key> <value>";
+        let usage = "用法：/compress rules set <user|project> <key> <value>";
         let plane = "Plane must be `user` or `project`.";
         let cases: &[(&[&str], &str)] = &[
             (&["rules", "set"], usage),
             (&["rules", "set", "user"], usage),
             (&["rules", "set", "user", "assistant_lines"], usage),
             (&["rules", "set", "global", "assistant_lines", "200"], plane),
-            (&["rules", "clear"], "Usage: /compress rules clear <user|project>"),
+            (&["rules", "clear"], "用法：/compress rules clear <user|project>"),
             (&["rules", "clear", "global"], plane),
-            (&["rules", "unknown"], "Usage: /compress rules [status|preview|recommend|"),
+            (&["rules", "unknown"], "用法：/compress rules [status|preview|recommend|"),
         ];
         for &(args, expected) in cases {
             app.ui_messages.clear();

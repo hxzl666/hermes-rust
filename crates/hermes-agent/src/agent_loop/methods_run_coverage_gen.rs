@@ -269,7 +269,7 @@ async fn interrupt_after_rate_limit_preserves_the_user_message() {
     let interrupt = agent.interrupt.clone();
     let agent = agent.with_callbacks(AgentCallbacks {
         status_callback: Some(Arc::new(move |kind, message| {
-            if kind == "lifecycle" && message.starts_with("LLM API retry in ") {
+            if kind == "lifecycle" && message.starts_with("模型接口 ") {
                 interrupt.interrupt(None);
             }
         })),

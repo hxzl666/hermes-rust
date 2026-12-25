@@ -2,16 +2,16 @@
         async fn cron_job_lifecycle_persists_edits_and_status() {
             let Some(state) = isolated_state(&[], |stdout| {
                 for expected in [
-                    "(no cron jobs in ",
-                    "Created cron job id=",
-                    "Updated job ",
-                    "Paused job ",
-                    "Cron jobs (",
+                    "（",
+                    "已创建定时任务 id=",
+                    "已更新任务 ",
+                    "已暂停任务 ",
+                    "定时任务（",
                     "No due jobs at ",
                     "jobs_total=1 active=0",
                     "\"prompt\": \"updated prompt\"",
-                    "Resumed job ",
-                    "Deleted job ",
+                    "已恢复任务 ",
+                    "已删除任务 ",
                 ] {
                     assert!(
                         stdout.contains(expected),
@@ -220,9 +220,9 @@
             let Some(state) = isolated_state(&[], |stdout| {
                 for expected in [
                     "wattle cron ran",
-                    "tick: ran ",
+                    "本轮：已运行 ",
                     "script exited non-zero (code=7)",
-                    "Tick complete: 2 job(s) processed.",
+                    "本轮完成：已处理 2 个任务。",
                 ] {
                     assert!(
                         stdout.contains(expected),

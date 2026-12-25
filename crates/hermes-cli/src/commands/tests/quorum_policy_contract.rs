@@ -18,9 +18,9 @@ async fn quorum_and_claim_commands_persist_policy_without_dispatching_a_turn() {
     assert!(!app.quorum_armed_once);
     assert!(latest_ui_assistant_text(&app).contains("Quorum mode is OFF"));
     for (args, expected) in [
-        (&["voters"][..], "Usage: /quorum voters"),
-        (&["models"][..], "Usage: /quorum models"),
-        (&["unknown"][..], "Usage: /quorum [status"),
+        (&["voters"][..], "用法：/quorum voters"),
+        (&["models"][..], "用法：/quorum models"),
+        (&["unknown"][..], "用法：/quorum [status"),
     ] {
         handle_quorum_command(&mut app, args).await.unwrap();
         assert!(latest_ui_assistant_text(&app).contains(expected));
@@ -77,7 +77,7 @@ async fn quorum_and_claim_commands_persist_policy_without_dispatching_a_turn() {
     handle_claims_command(&mut app, &["unknown"]).unwrap();
     assert_eq!(
         latest_ui_assistant_text(&app),
-        "Usage: /claims [status|on|off]"
+        "用法：/claims [status|on|off]"
     );
 }
 

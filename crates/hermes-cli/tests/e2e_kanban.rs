@@ -210,13 +210,13 @@ async fn invalid_kanban_updates_leave_the_saved_board_unchanged() {
     for (args, error) in [
         (
             &["add", "Fixture", "--priority"][..],
-            "Missing value for --priority",
+            "--priority 缺少值",
         ),
         (&["add", "Fixture", "--priority", "6"], "Invalid priority"),
         (&["add", "Fixture", "--lane", "unknown"], "Invalid lane"),
         (
             &["add", "Fixture", "--tenant", "--goal"],
-            "Missing value for --tenant",
+            "--tenant 缺少值",
         ),
         (
             &["add", "Fixture", "--goal-max-turns", "0"],
@@ -230,7 +230,7 @@ async fn invalid_kanban_updates_leave_the_saved_board_unchanged() {
     }
     assert_kanban(home, &["move", "K-0001", "unknown"], "Invalid lane").await;
     assert_kanban(home, &["claim", "K-0001"], "Task not found: K-0001").await;
-    assert_kanban(home, &["block", "K-0001"], "Usage: kanban block").await;
+    assert_kanban(home, &["block", "K-0001"], "用法：kanban block").await;
     assert_eq!(std::fs::read(store).unwrap(), before);
 }
 

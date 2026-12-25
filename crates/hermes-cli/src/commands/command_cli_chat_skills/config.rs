@@ -1,7 +1,7 @@
 {
             let skill_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing skill name. Usage: hermes skills config <name> [key] [value]".into(),
+                    "缺少技能名称。 用法：hermes skills config <name> [key] [value]".into(),
                 )
             })?;
             let config_file = skills_dir.join(&skill_name).join("config.json");

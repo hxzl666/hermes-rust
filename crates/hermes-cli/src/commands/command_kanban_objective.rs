@@ -64,7 +64,7 @@ fn render_kanban_status(board: &KanbanBoard) -> String {
 fn parse_kanban_add(args: &[&str]) -> Result<NewKanbanTaskInput, AgentError> {
     if args.is_empty() {
         return Err(AgentError::Config(
-            "Usage: /kanban add <title> [--lane <triage|todo|doing|blocked|done>] [--priority <1..5>] [--assignee <name>] [--tenant <name>] [--depends K-0001,K-0002] [--desc <text>] [--goal] [--goal-max-turns N]".to_string(),
+            "用法：/kanban add <title> [--lane <triage|todo|doing|blocked|done>] [--priority <1..5>] [--assignee <name>] [--tenant <name>] [--depends K-0001,K-0002] [--desc <text>] [--goal] [--goal-max-turns N]".to_string(),
         ));
     }
     let mut lane = KanbanLane::Todo;
@@ -83,7 +83,7 @@ fn parse_kanban_add(args: &[&str]) -> Result<NewKanbanTaskInput, AgentError> {
         if token == "--lane" {
             idx = idx.saturating_add(1);
             let Some(raw) = args.get(idx) else {
-                return Err(AgentError::Config("Missing value for --lane".to_string()));
+                return Err(AgentError::Config("--lane 缺少值".to_string()));
             };
             lane = KanbanLane::parse(raw).ok_or_else(|| {
                 AgentError::Config(format!(
@@ -94,7 +94,7 @@ fn parse_kanban_add(args: &[&str]) -> Result<NewKanbanTaskInput, AgentError> {
             idx = idx.saturating_add(1);
             let Some(raw) = args.get(idx) else {
                 return Err(AgentError::Config(
-                    "Missing value for --priority".to_string(),
+                    "--priority 缺少值".to_string(),
                 ));
             };
             priority = raw.parse::<u8>().map_err(|_| {
@@ -114,7 +114,7 @@ fn parse_kanban_add(args: &[&str]) -> Result<NewKanbanTaskInput, AgentError> {
                 args.get(idx)
                     .map(|name| name.trim())
                     .filter(|name| !name.is_empty() && !name.starts_with('-'))
-                    .ok_or_else(|| AgentError::Config("Missing value for --tenant".to_string()))?
+                    .ok_or_else(|| AgentError::Config("--tenant 缺少值".to_string()))?
                     .to_string(),
             );
         } else if token == "--depends" || token == "--deps" {
@@ -136,7 +136,7 @@ fn parse_kanban_add(args: &[&str]) -> Result<NewKanbanTaskInput, AgentError> {
             idx = idx.saturating_add(1);
             let Some(raw) = args.get(idx) else {
                 return Err(AgentError::Config(
-                    "Missing value for --goal-max-turns".to_string(),
+                    "--goal-max-turns 缺少值".to_string(),
                 ));
             };
             let turns = raw.parse::<u32>().map_err(|_| {
@@ -158,7 +158,7 @@ fn parse_kanban_add(args: &[&str]) -> Result<NewKanbanTaskInput, AgentError> {
     let title = title_parts.join(" ").trim().to_string();
     if title.is_empty() {
         return Err(AgentError::Config(
-            "Usage: /kanban add <title> [flags...]".to_string(),
+            "用法：/kanban add <title> [flags...]".to_string(),
         ));
     }
     Ok(NewKanbanTaskInput {
@@ -219,7 +219,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         "init" => {
             let Some(name) = args.get(1).copied() else {
                 return Ok(
-                    "Usage: kanban init <board-name> [project-path]\nExample: reformed kanban init alpha ~/Documents/Projects/reformed-agent"
+                    "用法：kanban init <board-name> [project-path]\nExample: reformed kanban init alpha ~/Documents/Projects/reformed-agent"
                         .to_string(),
                 );
             };
@@ -245,7 +245,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         }
         "use" | "select" => {
             let Some(name_or_id) = args.get(1).copied() else {
-                return Ok("Usage: kanban use <board-id-or-name>".to_string());
+                return Ok("用法：kanban use <board-id-or-name>".to_string());
             };
             let (board_name, board_id) = {
                 let board = ensure_board(&mut store, Some(name_or_id));
@@ -290,10 +290,10 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         }
         "attach" | "attachment" => {
             let Some(task_ref) = args.get(1).copied() else {
-                return Ok("Usage: kanban attach <task-id|title> <file-path>".to_string());
+                return Ok("用法：kanban attach <task-id|title> <file-path>".to_string());
             };
             let Some(path) = args.get(2).copied() else {
-                return Ok("Usage: kanban attach <task-id|title> <file-path>".to_string());
+                return Ok("用法：kanban attach <task-id|title> <file-path>".to_string());
             };
             let (task_id, attachment, board_snapshot) = {
                 let board = ensure_board(&mut store, None);
@@ -333,7 +333,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         }
         "attachments" => {
             let Some(task_ref) = args.get(1).copied() else {
-                return Ok("Usage: kanban attachments <task-id|title>".to_string());
+                return Ok("用法：kanban attachments <task-id|title>".to_string());
             };
             let board = ensure_board(&mut store, None);
             let Some(task) = board.tasks.iter().find(|task| {
@@ -357,12 +357,12 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         "detach" | "remove-attachment" => {
             let Some(task_ref) = args.get(1).copied() else {
                 return Ok(
-                    "Usage: kanban detach <task-id|title> <attachment-id|filename>".to_string(),
+                    "用法：kanban detach <task-id|title> <attachment-id|filename>".to_string(),
                 );
             };
             let Some(attachment_ref) = args.get(2).copied() else {
                 return Ok(
-                    "Usage: kanban detach <task-id|title> <attachment-id|filename>".to_string(),
+                    "用法：kanban detach <task-id|title> <attachment-id|filename>".to_string(),
                 );
             };
             let removed = {
@@ -398,13 +398,13 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         "move" => {
             let Some(task_ref) = args.get(1).copied() else {
                 return Ok(
-                    "Usage: kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]"
+                    "用法：kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]"
                         .to_string(),
                 );
             };
             let Some(raw_lane) = args.get(2).copied() else {
                 return Ok(
-                    "Usage: kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]"
+                    "用法：kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]"
                         .to_string(),
                 );
             };
@@ -461,7 +461,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         }
         "claim" => {
             let Some(task_ref) = args.get(1).copied() else {
-                return Ok("Usage: kanban claim <task-id|title> [assignee]".to_string());
+                return Ok("用法：kanban claim <task-id|title> [assignee]".to_string());
             };
             let assignee = args.get(2).map(|s| s.to_string());
             let maybe_update = {
@@ -498,7 +498,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         }
         "block" => {
             let Some(task_ref) = args.get(1).copied() else {
-                return Ok("Usage: kanban block <task-id|title> <reason> [--force]".to_string());
+                return Ok("用法：kanban block <task-id|title> <reason> [--force]".to_string());
             };
             let reason = args
                 .get(2..)
@@ -507,7 +507,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
                 .trim()
                 .to_string();
             if reason.is_empty() {
-                return Ok("Usage: kanban block <task-id|title> <reason> [--force]".to_string());
+                return Ok("用法：kanban block <task-id|title> <reason> [--force]".to_string());
             }
             let maybe_update = {
                 let board = ensure_board(&mut store, None);
@@ -541,7 +541,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         }
         "done" => {
             let Some(task_ref) = args.get(1).copied() else {
-                return Ok("Usage: kanban done <task-id|title> [summary] [--force]".to_string());
+                return Ok("用法：kanban done <task-id|title> [summary] [--force]".to_string());
             };
             let summary = args.get(2..).unwrap_or_default().join(" ");
             let maybe_update = {
@@ -602,7 +602,7 @@ pub fn run_kanban_command(args: &[&str]) -> Result<String, AgentError> {
         "dispatch" => {
             let Some(task_ref) = args.get(1).copied() else {
                 return Ok(
-                    "Usage: kanban dispatch <task-id|title> [background-task-override]".to_string(),
+                    "用法：kanban dispatch <task-id|title> [background-task-override]".to_string(),
                 );
             };
             let override_msg = args.get(2..).unwrap_or_default().join(" ");
@@ -689,7 +689,7 @@ async fn handle_kanban_command(app: &mut App, args: &[&str]) -> Result<CommandRe
 }
 
 fn kanban_help_text() -> &'static str {
-    "Kanban commands:\n  reformed kanban status [board]\n  reformed kanban boards\n  reformed kanban init <name> [project-path]\n  reformed kanban use <name-or-id>\n  reformed kanban add <title> [--lane <triage|todo|doing|blocked|done>] [--priority <1..5>] [--assignee <name>] [--tenant <name>] [--depends K-0001,K-0002] [--desc <text>] [--goal] [--goal-max-turns N]\n  reformed kanban specify <task-id> | --all [--tenant <name>]\n    Sends triage titles and descriptions to the configured auxiliary provider.\n  reformed kanban attach <task-id|title> <file-path>\n  reformed kanban attachments <task-id|title>\n  reformed kanban detach <task-id|title> <attachment-id|filename>\n  reformed kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]\n  reformed kanban claim <task-id|title> [assignee]\n  reformed kanban block <task-id|title> <reason> [--force]\n  reformed kanban done <task-id|title> [summary] [--force]\n    move, block and done refuse a doing task whose dispatched worker is still running; --force acts anyway. done, and move to done, refuse a task with an unfinished dependency.\n    In a dispatched worker's process, or a process it started, they act only on that worker's own task, never while its run is live, and refuse --force; every other kanban write is refused there.\n    That guards against accidents between workers; it is not an access boundary: any process of the same OS user can act as an operator with --force.\n  reformed kanban archive-done\n  reformed kanban dispatch <task-id|title> [background-task-override]\n  reformed kanban sync\n\nInteractive alias: /kanban <command>"
+    "看板命令：\n  reformed kanban status [board]\n  reformed kanban boards\n  reformed kanban init <name> [project-path]\n  reformed kanban use <name-or-id>\n  reformed kanban add <title> [--lane <triage|todo|doing|blocked|done>] [--priority <1..5>] [--assignee <name>] [--tenant <name>] [--depends K-0001,K-0002] [--desc <text>] [--goal] [--goal-max-turns N]\n  reformed kanban specify <task-id> | --all [--tenant <name>]\n    把分诊标题和描述发送给已配置的辅助服务商。\n  reformed kanban attach <task-id|title> <file-path>\n  reformed kanban attachments <task-id|title>\n  reformed kanban detach <task-id|title> <attachment-id|filename>\n  reformed kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]\n  reformed kanban claim <task-id|title> [assignee]\n  reformed kanban block <task-id|title> <reason> [--force]\n  reformed kanban done <task-id|title> [summary] [--force]\n    move、block 和 done 会拒绝处理其派发 worker 仍在运行的 doing 任务；--force 则强制执行。done 以及 move 到 done 会拒绝有未完成依赖的任务。\n    在派发 worker 的进程或其启动的进程中，它们只能操作该 worker 自己的任务，运行存活期间绝不操作，并拒绝 --force；那里拒绝其他所有看板写入。\n    这用于防止 worker 之间的误操作；它不是访问边界：同一操作系统用户的任何进程都可用 --force 以运维者身份操作。\n  reformed kanban archive-done\n  reformed kanban dispatch <task-id|title> [background-task-override]\n  reformed kanban sync\n\n交互别名：/kanban <命令>"
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -980,7 +980,7 @@ fn handle_plan_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Ag
                     );
                 }
             }
-            _ => emit_command_output(app, "Usage: /plan caps [status|off|advisory|enforce]"),
+            _ => emit_command_output(app, "用法：/plan caps [status|off|advisory|enforce]"),
         }
         return Ok(CommandResult::Handled);
     }
@@ -1019,7 +1019,7 @@ fn handle_plan_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Ag
                 let Some(profile) = TaskDepthProfile::parse(&next) else {
                     emit_command_output(
                         app,
-                        "Usage: /plan depth [status|list|shallow|balanced|deep|max|clear]",
+                        "用法：/plan depth [status|list|shallow|balanced|deep|max|clear]",
                     );
                     return Ok(CommandResult::Handled);
                 };
@@ -1133,10 +1133,10 @@ fn handle_lsp_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
         "help" => {
             emit_command_output(
                 app,
-                "Usage: /lsp [status|refresh]\n  status   show code-index + LSP context configuration\n  refresh  explain how to trigger a fresh index pass",
+                "用法：/lsp [status|refresh]\n  status   show code-index + LSP context configuration\n  refresh  explain how to trigger a fresh index pass",
             );
         }
-        _ => emit_command_output(app, "Usage: /lsp [status|refresh]"),
+        _ => emit_command_output(app, "用法：/lsp [status|refresh]"),
     }
     Ok(CommandResult::Handled)
 }

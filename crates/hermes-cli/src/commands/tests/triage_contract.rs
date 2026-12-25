@@ -257,29 +257,29 @@ async fn invalid_triage_and_queue_commands_leave_state_untouched() {
 
     for (command, args, expected) in [
         ("/triage", &["rules"][..], "Trigger triage heuristics"),
-        ("/triage", &["feedback"], "Usage: /triage feedback"),
+        ("/triage", &["feedback"], "用法：/triage feedback"),
         (
             "/triage",
             &["feedback", "fixture"],
-            "Usage: /triage feedback",
+            "用法：/triage feedback",
         ),
         (
             "/triage",
             &["feedback", "fixture", "confirmed", " "],
-            "Usage: /triage feedback",
+            "用法：/triage feedback",
         ),
-        ("/triage", &["queue"], "Usage: /triage queue"),
+        ("/triage", &["queue"], "用法：/triage queue"),
         (
             "/triage",
             &["eval", "fixture", " "],
             "Payload cannot be empty",
         ),
-        ("/triage", &["unexpected"], "Usage: /triage [status"),
-        ("/subconscious", &["add", " "], "Usage: /subconscious add"),
+        ("/triage", &["unexpected"], "用法：/triage [status"),
+        ("/subconscious", &["add", " "], "用法：/subconscious add"),
         (
             "/subconscious",
             &["approve"],
-            "Usage: /subconscious approve",
+            "用法：/subconscious approve",
         ),
         (
             "/subconscious",
@@ -289,7 +289,7 @@ async fn invalid_triage_and_queue_commands_leave_state_untouched() {
         (
             "/subconscious",
             &["unexpected"],
-            "Usage: /subconscious [status",
+            "用法：/subconscious [status",
         ),
     ] {
         let output = command_output(&mut app, command, args).await;
@@ -332,7 +332,7 @@ async fn subconscious_profile_changes_and_clears_within_the_isolated_session() {
             "strict: only low-risk non-approval tasks auto-dispatch",
         ),
         (&["profile", "strict"], "Subconscious profile set to strict"),
-        (&["profile", "unknown"], "Usage: /subconscious profile"),
+        (&["profile", "unknown"], "用法：/subconscious profile"),
         (&["profile", "show"], "Subconscious profile: strict"),
     ] {
         let output = command_output(&mut app, "/subconscious", args).await;

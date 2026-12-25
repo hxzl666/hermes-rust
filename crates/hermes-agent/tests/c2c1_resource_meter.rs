@@ -24,7 +24,7 @@ fn turn_resource_meter_tracks_tokens_tools_duration_and_formats_cleanly() {
     assert_eq!(meter.total_tokens(), 1550);
     assert_eq!(
         meter.format_if_enabled(true).as_deref(),
-        Some("[meter] 1200 in / 350 out | 1 tool | 1.4s")
+        Some("[计量] 输入 1200 / 输出 350 | 1 次工具调用 | 1.4 秒")
     );
 
     meter.record_tokens(1000, 50, 800);
@@ -32,7 +32,7 @@ fn turn_resource_meter_tracks_tokens_tools_duration_and_formats_cleanly() {
     assert_eq!(meter.total_tokens(), 2600);
     assert_eq!(
         meter.format_if_enabled(true).as_deref(),
-        Some("[meter] 2200 in / 400 out (800 cached) | 2 tools | 1.4s")
+        Some("[计量] 输入 2200 / 输出 400（缓存 800）| 2 次工具调用 | 1.4 秒")
     );
 
     // Cached tokens exceeding input tokens are clamped to input tokens.
@@ -150,7 +150,7 @@ async fn agent_loop_wires_harness_profile_and_resets_turn_resource_meter() {
         "Thin harness profile must produce shorter H1 minimal system prompt for the same model"
     );
     assert_eq!(thin_meter.unwrap().cached_tokens, 200);
-    assert!(thin_fmt.unwrap().contains("300 in / 40 out (200 cached)"));
+    assert!(thin_fmt.unwrap().contains("输入 300 / 输出 40（缓存 200）"));
 
     let (auto_frontier_sys, _, _) = run_once(
         "anthropic/claude-opus-4.6",

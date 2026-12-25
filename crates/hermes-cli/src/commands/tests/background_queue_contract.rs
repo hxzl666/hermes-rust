@@ -11,7 +11,7 @@ async fn background_status_tail_and_stop_use_persisted_job_records() {
     let home = hermes_config::hermes_home();
     let mut app = build_test_app_with_stream(&home).await;
     for (args, expected) in [
-        (&[][..], "Usage: /background <message>"),
+        (&[][..], "用法：/background <message>"),
         (&["list"][..], "No background jobs found."),
         (&["tail"][..], "No jobs available yet."),
         (&["stop"][..], "No running/queued jobs found."),
@@ -21,11 +21,11 @@ async fn background_status_tail_and_stop_use_persisted_job_records() {
         ),
         (
             &["event"][..],
-            "Usage: /background event <source> <payload>",
+            "用法：/background event <source> <payload>",
         ),
         (
             &["event", "fixture", " "][..],
-            "Usage: /background event <source> <payload>",
+            "用法：/background event <source> <payload>",
         ),
     ] {
         let output = command_output(&mut app, "/background", args).await;

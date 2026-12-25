@@ -641,7 +641,7 @@ impl AgentLoop {
             state.finalizer_output_quality_retries.saturating_add(1);
         self.emit_status(
             "lifecycle",
-            "Detected templated/duplicated output; forcing concrete unique rewrite.",
+            "检测到模板化/重复输出，强制具体重写。",
         );
         state.ctx.add_message(Message::system(
             "[SYSTEM] Output quality contract: do not use placeholders or template filler.\n\
@@ -675,7 +675,7 @@ impl AgentLoop {
             state.finalizer_action_execution_retries.saturating_add(1);
         self.emit_status(
             "lifecycle",
-            "Detected intent narration without execution evidence; forcing action run.",
+            "检测到只说打算、无执行证据，强制实际执行。",
         );
         state.ctx.add_message(Message::system(
             "[SYSTEM] 执行约束：当前请求需要立即执行具体操作。\n\
@@ -762,7 +762,7 @@ impl AgentLoop {
         ) {
             self.emit_status(
                 "lifecycle",
-                &format!("Objective runtime ledger append skipped: {}", err),
+                &format!("目标运行台账追加已跳过：{}", err),
             );
         }
         let msgs = state.ctx.get_messages();

@@ -21,7 +21,7 @@ async fn print_auth_status_matrix(
     let cfg_path = hermes_state_root(cli).join("config.yaml");
     let disk = load_user_config_file(&cfg_path).map_err(|e| AgentError::Config(e.to_string()))?;
 
-    println!("Auth status matrix:");
+    println!("认证状态矩阵：");
     println!("-------------------");
 
     let mut llm_providers = hermes_cli::providers::known_providers();
@@ -275,7 +275,7 @@ fn auth_verify_error_detail(error: &AgentError) -> &'static str {
 
 fn print_auth_verify_result(result: &AuthVerifyResult) {
     println!(
-        "Auth verify: provider='{}', status={}, source={}, credential_present={}, oauth_state_present={}{}{}",
+        "认证验证：provider='{}', status={}, source={}, credential_present={}, oauth_state_present={}{}{}",
         result.provider,
         result.outcome.as_str(),
         result.source,
@@ -403,7 +403,7 @@ async fn resolve_or_fresh_login_nous(
     if use_existing {
         if let Some(imported) = discover_existing_nous_oauth()? {
             println!(
-                "Detected existing Nous OAuth session at {}.",
+                "检测到 {} 处现有 Nous OAuth 会话。",
                 imported.source_path.display()
             );
             let imported_state = imported.state.clone();
@@ -422,7 +422,7 @@ async fn resolve_or_fresh_login_nous(
                 }
                 Err(err) if nous_auth_error_requires_fresh_login(&err) => {
                     eprintln!(
-                        "Existing Nous OAuth session is stale/revoked; starting a fresh login flow."
+                        "现有 Nous OAuth 会话已过期/被撤销；正在开始新的登录流程。"
                     );
                 }
                 Err(err) => return Err(err),

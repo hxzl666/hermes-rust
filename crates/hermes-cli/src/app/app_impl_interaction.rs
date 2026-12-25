@@ -390,7 +390,7 @@ impl App {
         if let Some(preset) = Self::moa_preset_name_for_model(next_model) {
             let Some(next_model) = Self::moa_virtual_model_name(next_model) else {
                 return Err(AgentError::Config(format!(
-                    "unsupported MoA preset '{preset}'; supported presets: {MOA_DEFAULT_PRESET}"
+                    "不支持的 MoA 预设 '{preset}'；支持的预设：{MOA_DEFAULT_PRESET}"
                 )));
             };
             self.current_model = next_model;

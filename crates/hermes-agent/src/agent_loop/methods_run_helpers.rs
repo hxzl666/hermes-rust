@@ -92,7 +92,7 @@ impl AgentLoop {
             *web_research_retries = web_research_retries.saturating_add(1);
             self.emit_status(
                 "lifecycle",
-                "Detected missing web research evidence; forcing web tool pass.",
+                "检测到缺少网页调研证据，强制补一轮网页工具。",
             );
             ctx.add_message(Message::system(web_research_retry_prompt()));
             ctx.add_message(Message::user(
@@ -110,7 +110,7 @@ impl AgentLoop {
             *google_workspace_retries = google_workspace_retries.saturating_add(1);
             self.emit_status(
                 "lifecycle",
-                "Detected ungrounded Google Workspace conclusion; forcing skill setup probe.",
+                "检测到 Google Workspace 结论无依据，强制先做技能配置探测。",
             );
             ctx.add_message(Message::system(self.google_workspace_retry_prompt()));
             ctx.add_message(Message::user(
@@ -139,7 +139,7 @@ impl AgentLoop {
             *task_focus_retries = task_focus_retries.saturating_add(1);
             self.emit_status(
                 "lifecycle",
-                "Detected final answer drift from explicit user anchors; forcing focused rewrite.",
+                "检测到最终答复偏离你的明确要求，强制聚焦重写。",
             );
             ctx.add_message(Message::system(
                 "[SYSTEM] Task-focus contract: the final answer must stay anchored to the user's explicit task nouns, paths, accounts, URLs, or identifiers. If an anchor is unverified, mark it UNPROVEN or BLOCKED instead of switching topics.",
@@ -160,7 +160,7 @@ impl AgentLoop {
             *repo_research_plan_retries = repo_research_plan_retries.saturating_add(1);
             self.emit_status(
                 "lifecycle",
-                "Detected shallow repo research synthesis; forcing workstream evidence map.",
+                "检测到仓库调研总结过浅，强制补证据梳理。",
             );
             ctx.add_message(Message::system(repo_research_retry_prompt()));
             ctx.add_message(Message::user(

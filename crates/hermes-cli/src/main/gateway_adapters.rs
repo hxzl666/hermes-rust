@@ -178,7 +178,7 @@ async fn register_gateway_adapters(
             spawn_sidecar(sidecar_tasks, fut);
         } else {
             println!(
-                "Telegram is enabled but token is missing; skipping telegram adapter.\n  Fix: run `reformed auth login telegram` or set `platforms.telegram.token` in config.yaml."
+                "Telegram 已启用但缺少 token；跳过 telegram 适配器。\n  修复：运行 `reformed auth login telegram`，或在 config.yaml 中设置 `platforms.telegram.token`。"
             );
         }
     }
@@ -195,11 +195,11 @@ async fn register_gateway_adapters(
         let token_missing = platform_token_or_extra(platform_cfg).is_none();
         if account_id_missing {
             println!(
-                "Weixin is enabled but account_id is missing; skipping weixin adapter.\n  Fix: run `reformed auth login weixin --qr` (recommended) or set `platforms.weixin.extra.account_id`."
+                "微信已启用但缺少 account_id；跳过 weixin 适配器。\n  修复：运行 `reformed auth login weixin --qr`（推荐），或设置 `platforms.weixin.extra.account_id`。"
             );
         } else if token_missing {
             println!(
-                "Weixin is enabled but token is missing; skipping weixin adapter.\n  Fix: run `reformed auth login weixin --qr` or set `platforms.weixin.token`."
+                "微信已启用但缺少 token；跳过 weixin 适配器。\n  修复：运行 `reformed auth login weixin --qr`，或设置 `platforms.weixin.token`。"
             );
         } else {
             let wx_cfg = WeixinConfig::from_platform_config(platform_cfg);
@@ -216,7 +216,7 @@ async fn register_gateway_adapters(
                 }
                 Err(e) => {
                     println!(
-                        "Weixin is enabled but failed to initialize: {e}\n  Hint: rerun `reformed auth login weixin --qr` and check the account file under {}.",
+                        "微信已启用但初始化失败：{e}\n  提示：重新运行 `reformed auth login weixin --qr`，并检查 {} 下的账号文件。",
                         hermes_config::hermes_home()
                             .join("weixin/accounts")
                             .display()
@@ -266,7 +266,7 @@ async fn register_gateway_adapters(
             )
             .await;
         } else {
-            println!("Discord is enabled but token is missing; skipping discord adapter.");
+            println!("Discord 已启用但缺少 token；跳过 discord 适配器。");
         }
     }
 
@@ -289,7 +289,7 @@ async fn register_gateway_adapters(
             };
             register_or_log_adapter(&gateway, "slack", "Slack", SlackAdapter::new(slack_cfg)).await;
         } else {
-            println!("Slack is enabled but token is missing; skipping slack adapter.");
+            println!("Slack 已启用但缺少 token；跳过 slack 适配器。");
         }
     }
 
@@ -304,7 +304,7 @@ async fn register_gateway_adapters(
             .unwrap_or_default();
         if homeserver_url.is_empty() || user_id.is_empty() || access_token.is_empty() {
             println!(
-                "Matrix is enabled but homeserver_url/user_id/access_token is incomplete; skipping matrix adapter."
+                "Matrix 已启用但 homeserver_url/user_id/access_token 不完整；跳过 matrix 适配器。"
             );
         } else {
             let matrix_cfg = MatrixConfig {
@@ -327,7 +327,7 @@ async fn register_gateway_adapters(
             .unwrap_or_default();
         if token.is_empty() || server_url.is_empty() {
             println!(
-                "Mattermost is enabled but server_url/token is missing; skipping mattermost adapter."
+                "Mattermost 已启用但缺少 server_url/token；跳过 mattermost 适配器。"
             );
         } else {
             let mm_cfg = MattermostConfig {
@@ -354,7 +354,7 @@ async fn register_gateway_adapters(
             .or_else(|| extra_string(platform_cfg, "account"))
             .unwrap_or_default();
         if phone_number.is_empty() {
-            println!("Signal is enabled but phone_number is missing; skipping signal adapter.");
+            println!("Signal 已启用但缺少 phone_number；跳过 signal 适配器。");
         } else {
             let signal_cfg = SignalConfig {
                 phone_number,
@@ -400,7 +400,7 @@ async fn register_gateway_adapters(
             )
             .await;
         } else {
-            println!("WhatsApp is enabled but token is missing; skipping whatsapp adapter.");
+            println!("WhatsApp 已启用但缺少 token；跳过 whatsapp 适配器。");
         }
     }
 
@@ -418,7 +418,7 @@ async fn register_gateway_adapters(
                     run_gateway_incoming_loop(gateway.clone(), rx, "dingtalk"),
                 );
             }
-            Err(e) => println!("DingTalk enabled but failed to initialize: {}", e),
+            Err(e) => println!("DingTalk 已启用但初始化失败：{}", e),
         }
     }
 
@@ -428,7 +428,7 @@ async fn register_gateway_adapters(
         let app_secret = extra_string(platform_cfg, "app_secret").unwrap_or_default();
         if app_id.is_empty() || app_secret.is_empty() {
             println!(
-                "Feishu is enabled but app_id/app_secret is missing; skipping feishu adapter."
+                "Feishu 已启用但缺少 app_id/app_secret；跳过 feishu 适配器。"
             );
         } else {
             let feishu_cfg = FeishuConfig {
@@ -450,7 +450,7 @@ async fn register_gateway_adapters(
         let secret = extra_string(platform_cfg, "secret").unwrap_or_default();
         if corp_id.is_empty() || agent_id.is_empty() || secret.is_empty() {
             println!(
-                "WeCom is enabled but corp_id/agent_id/secret is missing; skipping wecom adapter."
+                "企业微信已启用但缺少 corp_id/agent_id/secret；跳过 wecom 适配器。"
             );
         } else {
             let wecom_cfg = WeComConfig {
@@ -479,7 +479,7 @@ async fn register_gateway_adapters(
             || encoding_aes_key.is_empty()
         {
             println!(
-                "WeCom callback is enabled but corp_id/corp_secret/agent_id/token/encoding_aes_key is incomplete; skipping wecom_callback adapter."
+                "企业微信回调已启用但 corp_id/corp_secret/agent_id/token/encoding_aes_key 不完整；跳过 wecom_callback 适配器。"
             );
         } else {
             let app = WeComCallbackApp {
@@ -512,7 +512,7 @@ async fn register_gateway_adapters(
                         run_gateway_incoming_loop(gateway.clone(), rx, "wecom_callback"),
                     );
                 }
-                Err(e) => println!("WeCom callback enabled but failed to initialize: {}", e),
+                Err(e) => println!("企业微信回调已启用但初始化失败：{}", e),
             }
         }
     }
@@ -528,7 +528,7 @@ async fn register_gateway_adapters(
         let client_secret = extra_string(platform_cfg, "client_secret").unwrap_or_default();
         if app_id.is_empty() || client_secret.is_empty() {
             println!(
-                "QQBot is enabled but app_id/client_secret is missing; skipping qqbot adapter."
+                "QQBot 已启用但缺少 app_id/client_secret；跳过 qqbot 适配器。"
             );
         } else {
             let qq_cfg = QqBotConfig {
@@ -547,7 +547,7 @@ async fn register_gateway_adapters(
         let password = extra_string(platform_cfg, "password").unwrap_or_default();
         if server_url.is_empty() || password.is_empty() {
             println!(
-                "BlueBubbles is enabled but server_url/password is missing; skipping bluebubbles adapter."
+                "BlueBubbles 已启用但缺少 server_url/password；跳过 bluebubbles 适配器。"
             );
         } else {
             let bb_cfg = BlueBubblesConfig {
@@ -577,7 +577,7 @@ async fn register_gateway_adapters(
             || password.is_empty()
         {
             println!(
-                "Email is enabled but imap/smtp/username/password is incomplete; skipping email adapter."
+                "Email 已启用但 imap/smtp/username/password 不完整；跳过 email 适配器。"
             );
         } else {
             let email_cfg = EmailConfig {
@@ -628,7 +628,7 @@ async fn register_gateway_adapters(
         let from_number = extra_string(platform_cfg, "from_number").unwrap_or_default();
         if account_sid.is_empty() || auth_token.is_empty() || from_number.is_empty() {
             println!(
-                "SMS is enabled but account_sid/auth_token/from_number is incomplete; skipping sms adapter."
+                "SMS 已启用但 account_sid/auth_token/from_number 不完整；跳过 sms 适配器。"
             );
         } else {
             let sms_cfg = SmsConfig {
@@ -648,7 +648,7 @@ async fn register_gateway_adapters(
         let ha_cfg = HomeAssistantConfig::from_platform_config(platform_cfg);
         if ha_cfg.long_lived_token.is_empty() {
             println!(
-                "HomeAssistant is enabled but the token (HASS_TOKEN) is missing; skipping homeassistant adapter."
+                "HomeAssistant 已启用但缺少 token（HASS_TOKEN）；跳过 homeassistant 适配器。"
             );
         } else {
             register_homeassistant_adapter(
@@ -674,7 +674,7 @@ async fn register_gateway_adapters(
                     run_gateway_incoming_loop(gateway.clone(), rx, "ntfy"),
                 );
             }
-            Err(e) => println!("ntfy enabled but failed to initialize: {}", e),
+            Err(e) => println!("ntfy 已启用但初始化失败：{}", e),
         }
     }
 
@@ -684,7 +684,7 @@ async fn register_gateway_adapters(
             .or_else(|| extra_string(platform_cfg, "secret"))
             .unwrap_or_default();
         if secret.is_empty() {
-            println!("Webhook is enabled but secret is missing; skipping webhook adapter.");
+            println!("Webhook 已启用但缺少 secret；跳过 webhook 适配器。");
         } else {
             let wh_cfg = build_webhook_config(platform_cfg, secret);
             let adapter = Arc::new(WebhookAdapter::new(wh_cfg));
@@ -712,7 +712,7 @@ async fn register_gateway_adapters(
             run_api_server_inbound_loop(gateway.clone(), rx),
         );
         println!(
-            "API server adapter enabled on {}:{}",
+            "API 服务器适配器已启用：{}:{}",
             api_cfg.host, api_cfg.port
         );
     }

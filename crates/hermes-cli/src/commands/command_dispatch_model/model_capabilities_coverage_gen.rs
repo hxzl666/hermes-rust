@@ -58,7 +58,7 @@ llm_providers:
     );
 
     let cases: &[(&[&str], &str)] = &[
-        (&["backend", "show"], "Usage: /model backend show"),
+        (&["backend", "show"], "用法：/model backend show"),
         (&["harness", "coverage-local"], "Model/provider harness"),
         (&["refresh", "coverage-local"], "Model catalog refreshed"),
         (

@@ -135,7 +135,7 @@ impl AgentLoop {
         if parsed_textual {
             self.emit_status(
                 "lifecycle",
-                "Parsed textual tool-call markup from assistant output; executing parsed calls.",
+                "已从模型输出解析文本工具调用，正在执行。",
             );
         }
         state.ctx.add_message(assistant_msg.clone());
@@ -247,7 +247,7 @@ impl AgentLoop {
             self.emit_status(
                 "lifecycle",
                 &format!(
-                    "Truncated tool arguments — retrying ({}/{})",
+                    "工具参数被截断——重试中（{}/{}）",
                     state.truncated_tool_call_retries, self.config.truncated_tool_call_max_retries
                 ),
             );

@@ -1297,7 +1297,7 @@ pub async fn handle_cli_sessions(
         "delete" => {
             let session_id = session_subject(session.clone(), id.clone()).ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing session ID. Usage: hermes sessions delete --id <id>".into(),
+                    "缺少会话 ID。 用法：hermes sessions delete --id <id>".into(),
                 )
             })?;
             let Some(resolved) = resolve_unique_session_snapshot(&sessions_dir, &session_id)?
@@ -1436,13 +1436,13 @@ pub async fn handle_cli_sessions(
         "rename" => {
             let session_id = id.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing session ID. Usage: hermes sessions rename --id <id> --name <new>"
+                    "缺少会话 ID。 用法：hermes sessions rename --id <id> --name <new>"
                         .into(),
                 )
             })?;
             let new_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing new name. Usage: hermes sessions rename --id <id> --name <new>".into(),
+                    "缺少新名称。 用法：hermes sessions rename --id <id> --name <new>".into(),
                 )
             })?;
             let old_path = sessions_dir.join(format!("{}.json", session_id));
@@ -2047,7 +2047,7 @@ pub async fn handle_cli_pairing(
         "approve" => {
             let did = device_id.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing --device-id. Usage: hermes pairing approve --device-id <id>".into(),
+                    "缺少 --device-id。 用法：hermes pairing approve --device-id <id>".into(),
                 )
             })?;
             match store.approve(&did) {
@@ -2064,7 +2064,7 @@ pub async fn handle_cli_pairing(
         "revoke" => {
             let did = device_id.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing --device-id. Usage: hermes pairing revoke --device-id <id>".into(),
+                    "缺少 --device-id。 用法：hermes pairing revoke --device-id <id>".into(),
                 )
             })?;
             match store.revoke(&did) {

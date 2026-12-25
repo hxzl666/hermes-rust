@@ -446,7 +446,7 @@ async fn slash_status_commands_read_local_bundles_and_mcp() {
         "Slash `/memory` is read-only",
     )
     .await;
-    assert_slash_status(&mut app, "/memory", &["unknown"], "Usage: /memory").await;
+    assert_slash_status(&mut app, "/memory", &["unknown"], "用法：/memory").await;
 
     let bundles = app.state_root.join("skill-bundles");
     fs::create_dir_all(&bundles).unwrap();
@@ -508,7 +508,7 @@ fn suggestions_usage_documents_the_available_actions() {
     assert_eq!(
         render_suggestions_usage(),
         concat!(
-            "Usage:\n",
+            "用法：\n",
             "  /suggestions              list pending\n",
             "  /suggestions accept N     schedule suggestion N\n",
             "  /suggestions dismiss N    dismiss suggestion N\n",

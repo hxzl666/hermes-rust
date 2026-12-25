@@ -259,10 +259,10 @@ async fn login_with_options(open_browser: bool, bind_addr: &str, timeout_secs: u
     );
 
     println!();
-    println!("🌐 Please authorize in your browser:");
+    println!("🌐 请在浏览器中授权：");
     println!("   {authorize_url}");
     println!();
-    println!("   Waiting for authorization...");
+    println!("   等待授权中…");
     println!();
 
     if open_browser {
@@ -319,8 +319,8 @@ pub async fn setup(model: Option<&str>, open_browser: bool) -> Result<bool, Agen
     let model = model.unwrap_or(LUMIO_DEFAULT_MODEL);
 
     println!();
-    println!("🔑 Lumio API Gateway Login");
-    println!("   Default model: {model}");
+    println!("🔑 Lumio API 网关登录");
+    println!("   默认模型：{model}");
 
     let result = login(open_browser).await;
 
@@ -333,17 +333,17 @@ pub async fn setup(model: Option<&str>, open_browser: bool) -> Result<bool, Agen
     let token = result.token.unwrap_or_default();
     let username = result.username.unwrap_or_default();
 
-    println!("\n✅ Login successful!");
+    println!("\n✅ 登录成功！");
 
     // Save token
     save_token(&token, &username)?;
-    println!("   Token saved to ~/.hermes/lumio.json");
+    println!("   Token 已保存到 ~/.hermes/lumio.json");
 
     // Configure provider
     configure_provider(&token, model)?;
 
-    println!("\n🚀 Lumio configured! Model: {model}");
-    println!("   Top up: {LUMIO_BASE_URL}/console/topup");
+    println!("\n🚀 Lumio 已配置！模型：{model}");
+    println!("   充值：{LUMIO_BASE_URL}/console/topup");
     println!();
     Ok(true)
 }

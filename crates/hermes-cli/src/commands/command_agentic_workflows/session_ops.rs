@@ -7,7 +7,7 @@ fn handle_session_compat_command(
     let msg = match cmd {
         "/title" => {
             if arg_joined.trim().is_empty() {
-                "Usage: /title <name>".to_string()
+                "用法：/title <name>".to_string()
             } else {
                 format!("Session title marker set to: {}", arg_joined.trim())
             }
@@ -152,7 +152,7 @@ fn handle_platform_command(app: &mut App, args: &[&str]) -> Result<CommandResult
         }
         "pause" | "resume" => {
             let Some(target) = args.get(1).copied().map(str::trim).filter(|v| !v.is_empty()) else {
-                emit_command_output(app, format!("Usage: /platform {} <name>", action));
+                emit_command_output(app, format!("用法：/platform {} <name>", action));
                 return Ok(CommandResult::Handled);
             };
             if !app.config.platforms.contains_key(target) {
@@ -169,7 +169,7 @@ fn handle_platform_command(app: &mut App, args: &[&str]) -> Result<CommandResult
         }
         _ => emit_command_output(
             app,
-            "Usage: /platform <list|pause|resume> [name]\n  /platform list - show platform status\n  /platform pause <name> - stop retrying a failing gateway platform\n  /platform resume <name> - re-queue a paused gateway platform",
+            "用法：/platform <list|pause|resume> [name]\n  /platform list - show platform status\n  /platform pause <name> - stop retrying a failing gateway platform\n  /platform resume <name> - re-queue a paused gateway platform",
         ),
     }
     Ok(CommandResult::Handled)
@@ -405,7 +405,7 @@ async fn handle_integrations_command(
     ) {
         emit_command_output(
             app,
-            "Usage: /integrations [status|all|auth|providers|gateway|memory|repair|snapshot]",
+            "用法：/integrations [status|all|auth|providers|gateway|memory|repair|snapshot]",
         );
         return Ok(CommandResult::Handled);
     }
@@ -507,7 +507,7 @@ fn handle_experiment_command(app: &mut App, args: &[&str]) -> Result<CommandResu
         emit_command_output(
             app,
             format!(
-                "Experiment steering: {}\nUsage: /experiment <label or instruction> | /experiment clear",
+                "Experiment steering: {}\n用法：/experiment <label or instruction> | /experiment clear",
                 active
             ),
         );
@@ -532,7 +532,7 @@ fn handle_experiment_command(app: &mut App, args: &[&str]) -> Result<CommandResu
     if hint.is_empty() {
         emit_command_output(
             app,
-            "Usage: /experiment <label or instruction> | /experiment clear",
+            "用法：/experiment <label or instruction> | /experiment clear",
         );
         return Ok(CommandResult::Handled);
     }
@@ -558,13 +558,13 @@ fn handle_feedback_command(app: &mut App, args: &[&str]) -> Result<CommandResult
     if args.is_empty() {
         emit_command_output(
             app,
-            "Usage: /feedback <note>\nStores a local feedback record at ~/.reformed-agent/logs/feedback.ndjson.",
+            "用法：/feedback <note>\nStores a local feedback record at ~/.reformed-agent/logs/feedback.ndjson.",
         );
         return Ok(CommandResult::Handled);
     }
     let note = args.join(" ").trim().to_string();
     if note.is_empty() {
-        emit_command_output(app, "Usage: /feedback <note>");
+        emit_command_output(app, "用法：/feedback <note>");
         return Ok(CommandResult::Handled);
     }
     let path = feedback_log_path();
@@ -934,7 +934,7 @@ fn parse_toggle_arg(raw: Option<&str>, current: bool) -> Result<bool, &'static s
         "" | "toggle" => Ok(!current),
         "on" | "true" | "yes" | "1" => Ok(true),
         "off" | "false" | "no" | "0" => Ok(false),
-        _ => Err("Usage: /mouse [on|off|toggle]"),
+        _ => Err("用法：/mouse [on|off|toggle]"),
     }
 }
 

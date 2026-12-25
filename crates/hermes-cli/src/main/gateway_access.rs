@@ -299,7 +299,7 @@ fn gateway_turn_tool_overrides(
             {
                 Ok(()) => true,
                 Err(err) => {
-                    tracing::warn!("Failed to send a command approval request: {}", err);
+                    tracing::warn!("发送命令审批请求失败：{}", err);
                     false
                 }
             }

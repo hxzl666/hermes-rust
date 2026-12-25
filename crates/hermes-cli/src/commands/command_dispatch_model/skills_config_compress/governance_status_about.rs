@@ -59,7 +59,7 @@ fn handle_autocompact_command(app: &mut App, args: &[&str]) -> Result<CommandRes
                 emit_command_output(
                     app,
                     format!(
-                        "Compaction governance: {}.\nUsage: `/autocompact governance [off|advisory|enforce]`",
+                        "Compaction governance: {}.\n用法：`/autocompact governance [off|advisory|enforce]`",
                         compaction_governance_mode().as_str()
                     ),
                 );
@@ -85,7 +85,7 @@ fn handle_autocompact_command(app: &mut App, args: &[&str]) -> Result<CommandRes
         "help" => {
             emit_command_output(
                 app,
-                "Usage: `/autocompact [status|now|governance]`\n\
+                "用法：`/autocompact [status|now|governance]`\n\
                  - `status`: show current auto-compaction behavior\n\
                  - `now`: run immediate compaction pass\n\
                  - `governance [off|advisory|enforce]`: ContextLattice checkpoint posture for compaction events",

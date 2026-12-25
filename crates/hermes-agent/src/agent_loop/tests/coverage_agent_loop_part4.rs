@@ -460,7 +460,7 @@ mod coverage_agent_loop_part4 {
             .expect("skills prompt");
         assert!(prompt.contains("demo-skill"));
 
-        // 2) Reliability guard sets forced_runtime_route before cost guard threshold is crossed,
+        // 2) 可靠性守护 sets forced_runtime_route before cost guard threshold is crossed,
         //    covering both forced_runtime_route.is_some() (run + run_stream) and below-threshold turns.
         let _guard_max = EnvVarGuard::set("HERMES_TOOL_LOOP_GUARD_MAX_CONSEC_ERROR_TURNS", "4");
         let _gov_on = EnvVarGuard::set("HERMES_PERF_GOV_ENABLED", "on");
@@ -511,7 +511,7 @@ mod coverage_agent_loop_part4 {
             let agent = AgentLoop::new(cfg, fail_reg.clone(), provider).with_callbacks(
                 AgentCallbacks {
                     status_callback: Some(Arc::new(move |kind, msg| {
-                        if kind == "lifecycle" && msg.starts_with("Reliability guard switching") {
+                        if kind == "lifecycle" && msg.starts_with("可靠性守护") {
                             switched_cb.store(true, std::sync::atomic::Ordering::Release);
                         }
                     })),

@@ -75,7 +75,7 @@ async fn cli_reports_route_health_and_round_trips_autotune_artifacts() {
     let health = logs.join("route-health.json");
     let autotune = logs.join("route-autotune.json");
     let overrides = logs.join("route-autotune.env");
-    assert!(stdout(&run(home, &["route-learning"]).await).contains("(no learned routes yet)"));
+    assert!(stdout(&run(home, &["route-learning"]).await).contains("（尚无已学习的路由）"));
 
     let now_ms = jiff::Timestamp::now().as_millisecond();
     fs::create_dir_all(&logs).unwrap();
@@ -197,7 +197,7 @@ async fn cli_reports_route_health_and_round_trips_autotune_artifacts() {
     }
 
     let slash = run(home, &["--oneshot", "/qos autotune wrong"]).await;
-    assert!(stdout(&slash).contains("Usage: /qos autotune [plan|apply]"));
+    assert!(stdout(&slash).contains("用法：/qos autotune [plan|apply]"));
     assert!(!autotune.exists());
     let slash = run(home, &["--oneshot", "/qos autotune apply"]).await;
     let slash_apply: Value = serde_json::from_str(stdout(&slash)).unwrap();
@@ -225,7 +225,7 @@ async fn cli_reports_empty_routes_and_clears_only_the_requested_artifacts() {
 
     let report = run(home, &["route-health"]).await;
     assert!(stdout(&report).contains("Overall=unknown entries=0"));
-    assert!(stdout(&report).contains("(no routes learned yet)"));
+    assert!(stdout(&report).contains("（尚未学习到路由）"));
     let saved: Value = serde_json::from_slice(&fs::read(&health).unwrap()).unwrap();
     assert_eq!(saved["entries"], json!([]));
 
@@ -249,7 +249,7 @@ async fn cli_reports_empty_routes_and_clears_only_the_requested_artifacts() {
     stdout(&run(home, &["route-health"]).await);
     let stored_health = fs::read(&health).unwrap();
     let cleared = run(home, &["route-autotune", "clear"]).await;
-    assert!(stdout(&cleared).contains("Route-autotune artifacts cleared."));
+    assert!(stdout(&cleared).contains("已清除路由自动调优产物。"));
     assert!(!autotune.exists());
     assert!(!overrides.exists());
     assert_eq!(fs::read(&health).unwrap(), stored_health);
