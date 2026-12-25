@@ -1,4 +1,4 @@
-# Hermes Rust（hxzl666/hermes-rust）
+# Hermes Rust
 
 Reformed Agent 的 Rust 分支：用一个静态 Rust 二进制运行 Hermes Agent 的
 agent loop、工具、网关和 CLI/TUI，不需要 Python 或 Node.js 运行时。
