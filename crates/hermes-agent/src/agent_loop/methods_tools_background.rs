@@ -33,7 +33,7 @@ impl AgentLoop {
         if let Some(note) =
             apply_repo_review_tool_profile_narrowing(&mut tool_calls, ctx.get_messages())
         {
-            self.emit_status("lifecycle", "Applied repo-review tool profile narrowing.");
+            self.emit_status("lifecycle", "已应用仓库审查工具收窄策略。");
             ctx.add_message(Message::system(note));
         }
         if let Some(note) = apply_repo_review_discovery_budget_policy(
@@ -41,7 +41,7 @@ impl AgentLoop {
             ctx.get_messages(),
             repo_review_budget_state,
         ) {
-            self.emit_status("lifecycle", "Applied repo-review discovery budget policy.");
+            self.emit_status("lifecycle", "已应用仓库审查探索预算策略。");
             ctx.add_message(Message::system(note));
         }
         if let Some(note) =
@@ -49,7 +49,7 @@ impl AgentLoop {
         {
             self.emit_status(
                 "lifecycle",
-                "Blocked Google Workspace credential/setup mutation after auth blocker.",
+                "授权受阻后已拦截 Google Workspace 凭证/配置变更。",
             );
             ctx.add_message(Message::system(note));
             ctx.add_message(Message::user(

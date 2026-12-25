@@ -219,7 +219,7 @@ async fn dispatch_slash_command(
                 Some(raw) => match raw.parse::<usize>() {
                     Ok(value) if value > 0 => value,
                     _ => {
-                        emit_command_output(app, "Usage: /undo [positive-turn-count]");
+                        emit_command_output(app, "用法：/undo [positive-turn-count]");
                         return Ok(CommandResult::Handled);
                     }
                 },
@@ -390,7 +390,7 @@ async fn dispatch_slash_command(
             Ok(CommandResult::Handled)
         }
         "/quit" | "/exit" => {
-            emit_command_output(app, "Goodbye!");
+            emit_command_output(app, "再见！");
             Ok(CommandResult::Quit)
         }
         _ => {
@@ -401,14 +401,14 @@ async fn dispatch_slash_command(
                 }
                 Ok(None) => {}
                 Err(err) => {
-                    emit_command_output(app, format!("Skill command blocked: {err}"));
+                    emit_command_output(app, format!("技能命令被阻止：{err}"));
                     return Ok(CommandResult::Handled);
                 }
             }
             emit_command_output(
                 app,
                 format!(
-                    "Unknown command: {}. Type /help for available commands.",
+                    "未知命令：{}。输入 /help 查看可用命令。",
                     cmd
                 ),
             );
@@ -538,7 +538,7 @@ async fn handle_moa_command(
     if prompt.trim().is_empty() {
         emit_command_output(
             app,
-            "Usage: /moa <prompt>\nRuns one prompt through moa:default and restores your prior model. Use /model to switch to a MoA preset for the session.",
+            "用法：/moa <prompt>\nRuns one prompt through moa:default and restores your prior model. Use /model to switch to a MoA preset for the session.",
         );
         return Ok(CommandResult::Handled);
     }
@@ -550,7 +550,7 @@ async fn handle_moa_command(
 fn handle_hatch_command(app: &mut App, args: &[&str]) -> Result<CommandResult, AgentError> {
     let description = args.join(" ").trim().to_string();
     if description.is_empty() {
-        emit_command_output(app, "Usage: /hatch <pet description>");
+        emit_command_output(app, "用法：/hatch <pet description>");
         return Ok(CommandResult::Handled);
     }
 
@@ -596,7 +596,7 @@ fn handle_hatch_command(app: &mut App, args: &[&str]) -> Result<CommandResult, A
 fn handle_learn_command(app: &mut App, args: &[&str]) -> Result<CommandResult, AgentError> {
     let subject = args.join(" ").trim().to_string();
     if subject.is_empty() {
-        emit_command_output(app, "Usage: /learn <what to learn from>");
+        emit_command_output(app, "用法：/learn <what to learn from>");
         return Ok(CommandResult::Handled);
     }
 
@@ -841,8 +841,8 @@ mod quick_dispatch_extra_cov_tests {
         assert!(
             stdout.contains("running 1 test")
                 && stdout.contains("1 passed; 0 failed")
-                && stdout.contains("Skill command blocked:")
-                && stdout.contains("Unknown command: /cov-skill"),
+                && stdout.contains("技能命令被阻止：")
+                && stdout.contains("未知命令：/cov-skill"),
             "{stdout}\n{stderr}"
         );
     }

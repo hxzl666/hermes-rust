@@ -164,7 +164,7 @@ fn versions_and_package_managers_are_parsed_strictly() {
         assert_eq!(parse_version(bad), None, "{bad}");
     }
     let homebrew = Some("Homebrew (run `brew upgrade`)");
-    let system = Some("the system package manager");
+    let system = Some("系统包管理器");
     for (exe, expected) in [
         (
             "/opt/homebrew/Cellar/hermes-agent-ultra/0.22.0/bin/hermes-agent-ultra",
@@ -179,7 +179,7 @@ fn versions_and_package_managers_are_parsed_strictly() {
         ("/opt/local/bin/hermes-agent-ultra", Some("MacPorts")),
         (
             "/home/me/.cargo/bin/hermes-agent-ultra",
-            Some("cargo (run `cargo install` again)"),
+            Some("cargo（重新运行 `cargo install`）"),
         ),
         ("/usr/bin/hermes-agent-ultra", system),
         ("/usr/lib/hermes/hermes-agent-ultra", system),
@@ -226,17 +226,17 @@ fn sha256sums_must_list_the_asset_once_in_sha256sum_format() {
         hash.to_ascii_lowercase()
     );
     for (text, expected) in [
-        (format!("{hash}  other\n"), "is not listed in SHA256SUMS"),
+        (format!("{hash}  other\n"), "未列在 SHA256SUMS 中"),
         (
             format!("{hash}  {TEST_ASSET}\n{hash} *{TEST_ASSET}\n"),
-            "more than once",
+            "出现多次",
         ),
-        (format!("{hash} {TEST_ASSET}\n"), "malformed line"),
+        (format!("{hash} {TEST_ASSET}\n"), "格式错误的行"),
         (
             format!("{}  {TEST_ASSET}\n", "g".repeat(64)),
-            "malformed line",
+            "格式错误的行",
         ),
-        ("short\n".to_string(), "malformed line"),
+        ("short\n".to_string(), "格式错误的行"),
     ] {
         let message = refusal(expected_sha256(text.as_bytes(), TEST_ASSET).map(|_| String::new()));
         assert!(message.contains(expected), "{text}: {message}");
@@ -257,41 +257,41 @@ fn extraction_takes_only_the_one_regular_hermes_file() {
     for (archive, expected) in [
         (
             tar_gz(&[("../hermes", Regular, 3, BAD)]),
-            "unexpected entry \"../hermes\"",
+            "意外条目 \"../hermes\"",
         ),
         (
             tar_gz(&[("/hermes", Regular, 3, BAD)]),
-            "unexpected entry \"/hermes\"",
+            "意外条目 \"/hermes\"",
         ),
-        (tar_gz(&[("./hermes", Regular, 3, BAD)]), "unexpected entry"),
+        (tar_gz(&[("./hermes", Regular, 3, BAD)]), "意外条目"),
         (
             tar_gz(&[("bin/hermes", Regular, 3, BAD)]),
-            "unexpected entry",
+            "意外条目",
         ),
-        (tar_gz(&[("hermes", Symlink, 0, EMPTY)]), "unexpected entry"),
-        (tar_gz(&[("hermes", Link, 0, EMPTY)]), "unexpected entry"),
+        (tar_gz(&[("hermes", Symlink, 0, EMPTY)]), "意外条目"),
+        (tar_gz(&[("hermes", Link, 0, EMPTY)]), "意外条目"),
         (
             tar_gz(&[("hermes", Directory, 0, EMPTY)]),
-            "unexpected entry",
+            "意外条目",
         ),
-        (tar_gz(&[("hermes", Char, 0, EMPTY)]), "unexpected entry"),
+        (tar_gz(&[("hermes", Char, 0, EMPTY)]), "意外条目"),
         (
             tar_gz(&[("README", Regular, 3, BAD)]),
-            "unexpected entry \"README\"",
+            "意外条目 \"README\"",
         ),
         (
             tar_gz(&[(PACKAGED_NAME, Regular, oversized, EMPTY)]),
-            "unexpected entry",
+            "意外条目",
         ),
         (
             tar_gz(&[
                 (PACKAGED_NAME, Regular, 3, BAD),
                 (PACKAGED_NAME, Regular, 3, BAD),
             ]),
-            "unexpected entry",
+            "意外条目",
         ),
-        (tar_gz(&[]), "has no reformed binary"),
-        (b"not gzip".to_vec(), "archive is damaged"),
+        (tar_gz(&[]), "没有 reformed 二进制"),
+        (b"not gzip".to_vec(), "release 压缩包已损坏"),
     ] {
         let mut out = tempfile::tempfile().unwrap();
         let message = refusal(install::extract_binary(&archive, &mut out).map(|()| String::new()));
@@ -302,18 +302,18 @@ fn extraction_takes_only_the_one_regular_hermes_file() {
 #[tokio::test]
 async fn apply_refuses_unsafe_releases_before_downloading_assets() {
     for (tag, prerelease, expected) in [
-        ("v1.4.1", false, "v1.4.1 is older than v1.4.2"),
-        ("v2.0.0", false, "v2.0.0 is a new major version"),
-        ("v1.5.0", true, "\"v1.5.0\" is a prerelease"),
+        ("v1.4.1", false, "v1.4.1 比 v1.4.2 旧"),
+        ("v2.0.0", false, "v2.0.0 是新的大版本"),
+        ("v1.5.0", true, "\"v1.5.0\" 是预发布版"),
         (
             "v1.5.0-rc.1",
             false,
-            "\"v1.5.0-rc.1\" is a prerelease or not a plain",
+            "\"v1.5.0-rc.1\" 是预发布版或不是标准的",
         ),
         (
             "../../x",
             false,
-            "\"../../x\" is a prerelease or not a plain",
+            "\"../../x\" 是预发布版或不是标准的",
         ),
     ] {
         let server = serve(tag, prerelease, Vec::new()).await;
@@ -332,14 +332,14 @@ async fn apply_refuses_unsafe_releases_before_downloading_assets() {
         .await
         .unwrap();
     assert!(
-        report.contains("already the latest release (v1.4.2); nothing changed"),
+        report.contains("已是最新 release（v1.4.2）；未做任何更改"),
         "{report}"
     );
     assert_eq!(listing(dir.path()), ["hermes-agent-ultra"]);
 
     let mut dev = updater(&server, NO_COSIGN.into());
     dev.current = "dev";
-    assert!(refusal(dev.apply(&exe).await).contains("version dev is not plain"));
+    assert!(refusal(dev.apply(&exe).await).contains("版本 dev 不是标准格式"));
 }
 
 #[tokio::test]
@@ -351,21 +351,21 @@ async fn apply_refuses_before_any_network_call_when_it_cannot_or_should_not_repl
     let mut no_cosign = updater(&server, NO_COSIGN.into());
     no_cosign.cosign = None;
     for (candidate, exe, expected) in [
-        (no_cosign, exe.clone(), "cosign is not on PATH"),
+        (no_cosign, exe.clone(), "cosign 不在 PATH 中"),
         (
             no_build,
             exe.clone(),
-            "no release build for this platform; on Windows run scripts/install.ps1",
+            "此平台没有 release 构建；Windows 上重新运行 scripts/install.ps1",
         ),
         (
             updater(&server, NO_COSIGN.into()),
             PathBuf::from("/usr/bin/hermes-agent-ultra"),
-            "is managed by the system package manager",
+            "由 系统包管理器 管理",
         ),
         (
             updater(&server, NO_COSIGN.into()),
             dir.path().join("missing/hermes-agent-ultra"),
-            "cannot write to",
+            "无法写入",
         ),
     ] {
         let message = refusal(candidate.apply(&exe).await);
@@ -390,7 +390,7 @@ async fn downloads_stay_on_allowed_hosts_under_size_limits() {
     let (dir, exe) = installed();
     let message = refusal(updater(&server, NO_COSIGN.into()).apply(&exe).await);
     assert!(
-        message.contains("left the GitHub release hosts"),
+        message.contains("重定向离开了 GitHub release 主机"),
         "{message}"
     );
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
@@ -405,7 +405,7 @@ async fn downloads_stay_on_allowed_hosts_under_size_limits() {
         .await;
     let message = refusal(updater(&looping, NO_COSIGN.into()).apply(&exe).await);
     assert!(
-        message.contains(&format!("past {MAX_REDIRECTS} hops")),
+        message.contains(&format!("超过 {MAX_REDIRECTS} 跳")),
         "{message}"
     );
 
@@ -418,12 +418,12 @@ async fn downloads_stay_on_allowed_hosts_under_size_limits() {
     for (files, expected, larger) in [
         (
             at_cap(MAX_SUMS_BYTES + 1, 2),
-            "SHA256SUMS is larger than 65536 bytes",
+            "SHA256SUMS 超过 65536 字节",
             true,
         ),
         (
             at_cap(2, MAX_BUNDLE_BYTES + 1),
-            "the SHA256SUMS signature is larger than 1048576 bytes",
+            "SHA256SUMS 签名 超过 1048576 字节",
             true,
         ),
         (at_cap(MAX_SUMS_BYTES, MAX_BUNDLE_BYTES), "cosign", false),
@@ -431,13 +431,13 @@ async fn downloads_stay_on_allowed_hosts_under_size_limits() {
         let large = serve("v1.5.0", false, files).await;
         let message = refusal(updater(&large, NO_COSIGN.into()).apply(&exe).await);
         assert!(message.contains(expected), "{message}");
-        assert_eq!(message.contains("larger than"), larger, "{message}");
+        assert_eq!(message.contains("超过"), larger, "{message}");
     }
 
     let missing_bundle = serve("v1.5.0", false, vec![("SHA256SUMS", b"x".to_vec())]).await;
     let message = refusal(updater(&missing_bundle, NO_COSIGN.into()).apply(&exe).await);
     assert!(
-        message.contains("the SHA256SUMS signature is not available (404"),
+        message.contains("SHA256SUMS 签名 不可用（404"),
         "{message}"
     );
 
@@ -445,7 +445,7 @@ async fn downloads_stay_on_allowed_hosts_under_size_limits() {
     closed.api = "http://127.0.0.1:1".into();
     let message = refusal(closed.apply(&exe).await);
     assert!(
-        message.contains("could not download the latest release"),
+        message.contains("无法下载 最新 release"),
         "{message}"
     );
 
@@ -457,9 +457,9 @@ async fn downloads_stay_on_allowed_hosts_under_size_limits() {
             .await;
         let message = refusal(updater(&answer, NO_COSIGN.into()).apply(&exe).await);
         if status == 200 {
-            assert!(message.contains("Update check parse error"), "{message}");
+            assert!(message.contains("检查更新时解析错误"), "{message}");
         }
-        assert_eq!(message.contains("try again later"), hint, "{message}");
+        assert_eq!(message.contains("请稍后再试"), hint, "{message}");
     }
     assert_eq!(listing(dir.path()), ["hermes-agent-ultra"]);
 }

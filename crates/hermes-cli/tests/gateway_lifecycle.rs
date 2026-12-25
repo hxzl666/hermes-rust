@@ -248,7 +248,7 @@ fn logs_follow_passes_the_line_count_and_reports_a_failed_tail() {
     assert!(
         error
             .lines()
-            .any(|line| line == "tail exited with status: exit status: 7"),
+            .any(|line| line == "tail 退出状态：exit status: 7"),
         "{error}"
     );
 }

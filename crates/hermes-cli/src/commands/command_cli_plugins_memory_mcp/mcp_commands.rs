@@ -213,7 +213,7 @@ pub async fn handle_cli_mcp(
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| {
                         hermes_core::AgentError::Config(
-                            "Missing server. Usage: hermes mcp add <name> --url <url> | --command <cmd> [--parallel-tools] (legacy: --server <name-or-url>)".into(),
+                            "缺少服务器。 用法：hermes mcp add <name> --url <url> | --command <cmd> [--parallel-tools] (legacy: --server <name-or-url>)".into(),
                         )
                     })?;
                 let entry = serde_json::json!({
@@ -269,7 +269,7 @@ pub async fn handle_cli_mcp(
         "remove" => {
             let srv = selected.clone().ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing server name. Usage: hermes mcp remove <name>".into(),
+                    "缺少服务器名称。 用法：hermes mcp remove <name>".into(),
                 )
             })?;
             if !mcp_config_path.exists() {
@@ -332,7 +332,7 @@ pub async fn handle_cli_mcp(
         "test" => {
             let srv = selected.clone().ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing server name. Usage: hermes mcp test <name>".into(),
+                    "缺少服务器名称。 用法：hermes mcp test <name>".into(),
                 )
             })?;
             println!(
@@ -392,7 +392,7 @@ pub async fn handle_cli_mcp(
         "configure" => {
             let srv = selected.clone().ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing server name. Usage: hermes mcp configure <name>".into(),
+                    "缺少服务器名称。 用法：hermes mcp configure <name>".into(),
                 )
             })?;
             let Some(config) = load_mcp_config_if_exists(&mcp_config_path)? else {
@@ -423,7 +423,7 @@ pub async fn handle_cli_mcp(
         "login" => {
             let srv = selected.clone().ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing server name. Usage: hermes mcp login <name>".into(),
+                    "缺少服务器名称。 用法：hermes mcp login <name>".into(),
                 )
             })?;
             if !mcp_config_path.exists() {

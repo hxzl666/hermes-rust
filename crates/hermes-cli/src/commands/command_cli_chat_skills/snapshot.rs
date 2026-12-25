@@ -31,7 +31,7 @@
                 "import" => {
                     let input = extra.ok_or_else(|| {
                         hermes_core::AgentError::Config(
-                            "Missing snapshot path. Usage: hermes skills snapshot import <path>"
+                            "缺少快照路径。 用法：hermes skills snapshot import <path>"
                                 .into(),
                         )
                     })?;
@@ -50,7 +50,7 @@
                     println!("Snapshot imported successfully.");
                 }
                 _ => {
-                    println!("Usage: hermes skills snapshot export|import [path]");
+                    println!("用法：hermes skills snapshot export|import [path]");
                 }
             }
         }

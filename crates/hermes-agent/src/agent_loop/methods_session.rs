@@ -544,7 +544,7 @@ impl AgentLoop {
         };
         self.emit_status(
             "lifecycle",
-            "Recovered sub-agent results from an earlier turn that did not finish",
+            "已恢复上一轮未完成的子代理结果",
         );
         // As a tool call and its result, so a child's answer keeps the tool
         // role and no more trust than that.

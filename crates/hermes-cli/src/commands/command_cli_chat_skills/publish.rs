@@ -1,7 +1,7 @@
 {
             let skill_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing skill name. Usage: hermes skills publish <name>".into(),
+                    "缺少技能名称。 用法：hermes skills publish <name>".into(),
                 )
             })?;
             let skill_path = skills_dir.join(&skill_name);

@@ -139,19 +139,19 @@ fn kanban_add_reports_invalid_and_missing_arguments() {
     }
 
     let cases: &[(&[&str], &str)] = &[
-        (&[], "Usage: /kanban add <title> [--lane <triage|todo|doing|blocked|done>] [--priority <1..5>] [--assignee <name>] [--tenant <name>] [--depends K-0001,K-0002] [--desc <text>] [--goal] [--goal-max-turns N]"),
-        (&["Notes", "--lane"], "Missing value for --lane"),
+        (&[], "用法：/kanban add <title> [--lane <triage|todo|doing|blocked|done>] [--priority <1..5>] [--assignee <name>] [--tenant <name>] [--depends K-0001,K-0002] [--desc <text>] [--goal] [--goal-max-turns N]"),
+        (&["Notes", "--lane"], "--lane 缺少值"),
         (&["Notes", "--lane", "later"], "Invalid lane `later`. Use: triage|todo|doing|blocked|done."),
-        (&["Notes", "-p"], "Missing value for --priority"),
+        (&["Notes", "-p"], "--priority 缺少值"),
         (&["Notes", "--priority", "urgent"], "Invalid priority `urgent`. Expected integer 1..5."),
         (&["Notes", "--priority", "6"], "Invalid priority `6`. Expected 1..5."),
-        (&["Notes", "--tenant"], "Missing value for --tenant"),
-        (&["Notes", "--tenant", "  "], "Missing value for --tenant"),
-        (&["Notes", "--tenant", "--goal"], "Missing value for --tenant"),
-        (&["Notes", "--goal-max-turns"], "Missing value for --goal-max-turns"),
+        (&["Notes", "--tenant"], "--tenant 缺少值"),
+        (&["Notes", "--tenant", "  "], "--tenant 缺少值"),
+        (&["Notes", "--tenant", "--goal"], "--tenant 缺少值"),
+        (&["Notes", "--goal-max-turns"], "--goal-max-turns 缺少值"),
         (&["Notes", "--goal-max-turns", "-1"], "Invalid goal max turns `-1`. Expected positive integer."),
         (&["Notes", "--goal-max-turns", "0"], "Invalid goal max turns `0`. Expected positive integer."),
-        (&["  ", "--goal"], "Usage: /kanban add <title> [flags...]"),
+        (&["  ", "--goal"], "用法：/kanban add <title> [flags...]"),
     ];
     for &(args, expected) in cases {
         let err = parse_kanban_add(args).expect_err("invalid arguments must fail");
@@ -336,19 +336,19 @@ fn kanban_command_validation_leaves_the_board_unchanged() {
 
     let before = run_kanban_command(&[]).unwrap();
     let move_usage =
-        "Usage: kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]";
-    let block_usage = "Usage: kanban block <task-id|title> <reason> [--force]";
-    let attach_usage = "Usage: kanban attach <task-id|title> <file-path>";
-    let detach_usage = "Usage: kanban detach <task-id|title> <attachment-id|filename>";
+        "用法：kanban move <task-id|title> <triage|todo|doing|blocked|done> [summary] [--force]";
+    let block_usage = "用法：kanban block <task-id|title> <reason> [--force]";
+    let attach_usage = "用法：kanban attach <task-id|title> <file-path>";
+    let detach_usage = "用法：kanban detach <task-id|title> <attachment-id|filename>";
     let cases: &[(&[&str], &str)] = &[
-        (&["use"], "Usage: kanban use <board-id-or-name>"),
+        (&["use"], "用法：kanban use <board-id-or-name>"),
         (&["attach"], attach_usage),
         (&["attach", "Unsorted"], attach_usage),
         (&["detach"], detach_usage),
         (&["detach", "Unsorted"], detach_usage),
         (
             &["attachments"],
-            "Usage: kanban attachments <task-id|title>",
+            "用法：kanban attachments <task-id|title>",
         ),
         (&["attachments", "missing"], "Task not found: missing"),
         (&["move"], move_usage),
@@ -358,7 +358,7 @@ fn kanban_command_validation_leaves_the_board_unchanged() {
             "Invalid lane `later`. Use: triage|todo|doing|blocked|done.",
         ),
         (&["move", "missing", "done"], "Task not found: missing"),
-        (&["claim"], "Usage: kanban claim <task-id|title> [assignee]"),
+        (&["claim"], "用法：kanban claim <task-id|title> [assignee]"),
         (&["claim", "missing", "Morgan"], "Task not found: missing"),
         (&["block"], block_usage),
         (&["block", "Unsorted", "  "], block_usage),
@@ -368,12 +368,12 @@ fn kanban_command_validation_leaves_the_board_unchanged() {
         ),
         (
             &["done"],
-            "Usage: kanban done <task-id|title> [summary] [--force]",
+            "用法：kanban done <task-id|title> [summary] [--force]",
         ),
         (&["done", "missing", "resolved"], "Task not found: missing"),
         (
             &["dispatch"],
-            "Usage: kanban dispatch <task-id|title> [background-task-override]",
+            "用法：kanban dispatch <task-id|title> [background-task-override]",
         ),
         (&["dispatch", "missing"], "Task not found: missing"),
         (
@@ -390,11 +390,11 @@ fn kanban_command_validation_leaves_the_board_unchanged() {
     }
     assert!(run_kanban_command(&["init"])
         .unwrap()
-        .starts_with("Usage: kanban init <board-name>"));
+        .starts_with("用法：kanban init <board-name>"));
     let help = run_kanban_command(&["help"]).unwrap();
-    assert!(help.starts_with("Kanban commands:\n"));
+    assert!(help.starts_with("看板命令：\n"));
     assert!(help.contains("reformed kanban attachments <task-id|title>"));
-    assert!(help.ends_with("Interactive alias: /kanban <command>"));
+    assert!(help.ends_with("交互别名：/kanban <命令>"));
     assert_eq!(run_kanban_command(&[]).unwrap(), before);
 }
 

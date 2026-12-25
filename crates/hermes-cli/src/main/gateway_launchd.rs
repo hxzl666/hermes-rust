@@ -36,7 +36,7 @@ fn installed_gateway_launchd(agents: &Path, home: &Path, earlier_home: &Path) ->
 fn gateway_launchd_install_plist(agents: &Path, home: &Path, earlier_home: &Path) -> Result<PathBuf, String> {
     match earlier_gateway_launchd(agents, home, earlier_home) {
         Some(earlier) => Err(format!(
-            "The earlier release's gateway service {} runs on this home; remove it with `reformed gateway uninstall` before installing this one.",
+            "旧版的网关服务 {} 正运行在此主目录上；安装此版前请先用 `reformed gateway uninstall` 删除它。",
             earlier.display()
         )),
         None => Ok(agents.join(format!("{}.plist", GATEWAY_LAUNCHD_LABELS[0]))),

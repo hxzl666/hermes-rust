@@ -31,7 +31,7 @@ pub(super) async fn run(
     // On Unix a newly staged file can briefly have a writer. Retry only a
     // failed launch. A started process, including its output, is never replayed.
     let deadline = tokio::time::Instant::now() + limit;
-    let expired = || format!("did not finish within {} s", limit.as_secs());
+    let expired = || format!("未在 {} 秒内完成", limit.as_secs());
     let mut delay = 5;
     loop {
         if tokio::time::Instant::now() >= deadline {
@@ -42,14 +42,14 @@ pub(super) async fn run(
                 return tokio::time::timeout_at(deadline, child.wait_with_output())
                     .await
                     .map_err(|_| expired())?
-                    .map_err(|e| format!("could not run ({e})"))
+                    .map_err(|e| format!("无法运行（{e}）"))
             }
             Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && delay <= 80 => {
                 let wake = tokio::time::Instant::now() + Duration::from_millis(delay);
                 tokio::time::sleep_until(wake.min(deadline)).await;
                 delay *= 2;
             }
-            Err(e) => return Err(format!("could not run ({e})")),
+            Err(e) => return Err(format!("无法运行（{e}）")),
         }
     }
 }
@@ -64,14 +64,14 @@ async fn require_fixed_cosign(cosign: &Path, limit: Duration) -> Result<(), Agen
     command.arg("version");
     let output = run(command, limit)
         .await
-        .map_err(|e| refused(format!("cosign at {} {e}", cosign.display())))?;
+        .map_err(|e| refused(format!("{} 处的 cosign{e}", cosign.display())))?;
     if output.status.success() && is_fixed(&String::from_utf8_lossy(&output.stdout)) {
         return Ok(());
     }
     Err(refused(format!(
-        "cosign at {} is older than 3.1.3 (2.6.5 on the 2 line) or its version could not \
-         be read. Those releases can accept a forged signature (GHSA-fx35-mq7g-6g98). \
-         Update cosign and run this again.",
+        "{} 处的 cosign 低于 3.1.3（2.x 线为 2.6.5），或其版本无法 \
+         读取。那些版本可能接受伪造签名（GHSA-fx35-mq7g-6g98）。 \
+         请更新 cosign 后重新运行。",
         cosign.display()
     )))
 }
@@ -114,7 +114,7 @@ pub(super) async fn signature(
         regex_escape(tag)
     );
     println!(
-        "Checking the SHA256SUMS signature with {}",
+        "正在用 {} 检查 SHA256SUMS 签名",
         cosign.display()
     );
     let mut command = tokio::process::Command::new(cosign);
@@ -131,13 +131,13 @@ pub(super) async fn signature(
     confine(&mut command, &cache);
     let output = run(command, limit)
         .await
-        .map_err(|e| refused(format!("cosign at {} {e}", cosign.display())))?;
+        .map_err(|e| refused(format!("{} 处的 cosign{e}", cosign.display())))?;
     if output.status.success() {
         return Ok(());
     }
     Err(refused(format!(
-        "SHA256SUMS is not signed by {DEFAULT_REPO}'s release workflow for {tag} \
-         (current releases need cosign 3.0 or later):\n{}{}",
+        "SHA256SUMS 不是由 {DEFAULT_REPO} 针对 {tag} 的 release 工作流签名的 \
+         （当前 release 需要 cosign 3.0 或更高版本）：\n{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     )))
@@ -199,7 +199,7 @@ pub(super) fn regex_escape(text: &str) -> String {
 
 /// Strict `sha256sum` output: every line `<64 hex>  <name>` or `<64 hex> *<name>`.
 pub(super) fn expected_sha256(sums: &[u8], asset: &str) -> Result<String, AgentError> {
-    let malformed = || refused("SHA256SUMS has a malformed line");
+    let malformed = || refused("SHA256SUMS 有格式错误的行");
     let mut found = None;
     for line in String::from_utf8_lossy(sums).lines() {
         let hash = line
@@ -211,8 +211,8 @@ pub(super) fn expected_sha256(sums: &[u8], asset: &str) -> Result<String, AgentE
             .and_then(|rest| rest.strip_prefix("  ").or_else(|| rest.strip_prefix(" *")))
             .ok_or_else(malformed)?;
         if name == asset && found.replace(hash.to_ascii_lowercase()).is_some() {
-            return Err(refused(format!("SHA256SUMS lists {asset} more than once")));
+            return Err(refused(format!("SHA256SUMS 中 {asset} 出现多次")));
         }
     }
-    found.ok_or_else(|| refused(format!("{asset} is not listed in SHA256SUMS")))
+    found.ok_or_else(|| refused(format!("{asset} 未列在 SHA256SUMS 中")))
 }

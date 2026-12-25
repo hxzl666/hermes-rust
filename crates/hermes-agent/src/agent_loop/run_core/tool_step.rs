@@ -114,7 +114,7 @@ impl AgentLoop {
         self.emit_status(
             "lifecycle",
             &format!(
-                "Invalid tool call detected — retrying ({}/{})",
+                "检测到无效工具调用——重试中（{}/{}）",
                 state.invalid_tool_retries, self.config.invalid_tool_call_max_retries
             ),
         );
@@ -122,7 +122,7 @@ impl AgentLoop {
             self.emit_status(
                 "lifecycle",
                 &format!(
-                    "Max invalid tool retries reached ({})",
+                    "无效工具调用重试已达上限（{}）",
                     self.config.invalid_tool_call_max_retries
                 ),
             );
@@ -185,7 +185,7 @@ impl AgentLoop {
             self.emit_status(
                 "lifecycle",
                 &format!(
-                    "Invalid tool JSON arguments — retrying ({}/{})",
+                    "工具 JSON 参数无效——重试中（{}/{}）",
                     state.invalid_json_retries, self.config.invalid_tool_json_max_retries
                 ),
             );
@@ -195,7 +195,7 @@ impl AgentLoop {
         self.emit_status(
             "lifecycle",
             &format!(
-                "Max invalid JSON retries reached ({}); returning tool errors",
+                "无效 JSON 重试已达上限（{}），返回工具错误",
                 self.config.invalid_tool_json_max_retries
             ),
         );
@@ -489,7 +489,7 @@ impl AgentLoop {
         turn_tool_error_count: u32,
     ) -> Result<AgentResult, AgentError> {
         let guard_message = format!(
-            "Tool-loop guard tripped after {} consecutive error turn(s); latest turn failed {}/{} tool call(s).",
+            "工具循环守护已触发：连续 {} 轮出错，最新一轮 {}/{} 个工具调用失败。",
             state.governor_consecutive_error_turns, turn_tool_error_count, total_calls
         );
         self.emit_status("lifecycle", &guard_message);

@@ -187,12 +187,12 @@ fn catalogue_plugin_setup(provider: &str) -> Option<CataloguePluginSetup> {
 /// model; the end of input is an error rather than an empty model.
 fn require_model_id(input: &mut impl std::io::BufRead, label: &str) -> Result<String, AgentError> {
     loop {
-        print!("Model ID for {label} (required): ");
+        print!("{label} 的模型 ID（必填）：");
         std::io::stdout().flush().ok();
         let mut line = String::new();
         let read = input
             .read_line(&mut line)
-            .map_err(|err| AgentError::Config(format!("Could not read a model ID: {err}")))?;
+            .map_err(|err| AgentError::Config(format!("无法读取模型 ID：{err}")))?;
         if read == 0 {
             return Err(AgentError::Config(format!("{label} needs a model ID.")));
         }
@@ -230,7 +230,7 @@ impl SetupModelOption {
 
         let flow = self.oauth_flow()?;
         print!(
-            "\nAuthenticate with {} OAuth flow now? [Y/n]: ",
+            "\n现在用 {} OAuth 流程认证吗？[Y/n]：",
             setup_provider_display(self.provider)
         );
         std::io::stdout().flush().ok();
@@ -780,13 +780,13 @@ fn prompt_vertex_setup(
             .or_else(|| read_env_key(env_path, key))
     });
     match credentials_path {
-        Some(path) => println!("\n  Vertex credentials: service account JSON ({path}) ✓"),
+        Some(path) => println!("\n  Vertex 凭证：服务账号 JSON（{path}）✓"),
         None => {
-            println!("\n  Vertex credentials: Application Default Credentials (ADC)");
-            println!("    Vertex uses OAuth2, not a static API key. Either:");
-            println!("      • run 'gcloud auth application-default login', or");
+            println!("\n  Vertex 凭证：应用默认凭证（ADC）");
+            println!("    Vertex 使用 OAuth2，不是静态 API 密钥。二选一：");
+            println!("      • 运行 'gcloud auth application-default login'，或");
             println!(
-                "      • set VERTEX_CREDENTIALS_PATH in ~/.hermes/.env to a service account JSON"
+                "      • 在 ~/.hermes/.env 中把 VERTEX_CREDENTIALS_PATH 设为服务账号 JSON"
             );
         }
     }
@@ -922,20 +922,20 @@ fn maybe_import_legacy_env(
         return Ok(());
     }
 
-    println!("\nDetected legacy environment file(s):");
+    println!("\n检测到旧版环境文件：");
     for (idx, src) in sources.iter().enumerate() {
         println!("  {}) {}", idx + 1, src.display());
     }
 
     print!(
-        "Import missing keys into {} from the first source? [Y/n]: ",
+        "从第一个来源把缺失的密钥导入 {} 吗？[Y/n]：",
         env_path.display()
     );
     std::io::stdout().flush().ok();
     let mut answer = String::new();
     reader.read_line(&mut answer).ok();
     if matches!(answer.trim().to_ascii_lowercase().as_str(), "n" | "no") {
-        println!("Skipped legacy .env import.");
+        println!("已跳过旧版 .env 导入。");
         return Ok(());
     }
 
@@ -949,10 +949,10 @@ fn maybe_import_legacy_env(
             .unwrap_or("legacy source"),
     )?;
     if imported == 0 {
-        println!("No new keys to import from {}.", source.display());
+        println!("没有可从 {} 导入的新密钥。", source.display());
     } else {
         println!(
-            "Imported {} key(s) from {} into {}.",
+            "已导入 {} 个密钥（从 {} 到 {}）。",
             imported,
             source.display(),
             env_path.display()
@@ -965,11 +965,11 @@ fn maybe_import_legacy_env(
 async fn run_setup(cli: Cli) -> Result<(), AgentError> {
     use std::io::{self, Write};
 
-    println!("Reformed Agent — Setup Wizard");
+    println!("Reformed Agent — 设置向导");
     println!("===========================\n");
 
     let config_dir = hermes_state_root(&cli);
-    println!("Config directory: {}", config_dir.display());
+    println!("配置目录：{}", config_dir.display());
 
     // 1. Create directory structure
     let subdirs = ["profiles", "sessions", "logs", "skills"];
@@ -978,12 +978,12 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
         .chain(subdirs.iter().map(|d| config_dir.join(d)))
     {
         if dir.exists() {
-            println!("  ✓ {} exists", dir.display());
+            println!("  ✓ {} 已存在", dir.display());
         } else {
             tokio::fs::create_dir_all(&dir).await.map_err(|e| {
-                AgentError::Io(format!("Failed to create {}: {}", dir.display(), e))
+                AgentError::Io(format!("创建 {} 失败：{}", dir.display(), e))
             })?;
-            println!("  ✓ Created {}", dir.display());
+            println!("  ✓ 已创建 {}", dir.display());
         }
     }
 
@@ -999,10 +999,10 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
 
     // 3. Choose setup depth first (upstream parity: quick/full first).
     let mode_labels = vec![
-        "Quick setup (recommended) — provider, auth, model".to_string(),
-        "Full setup — quick + personality + optional sections".to_string(),
+        "快速设置（推荐）— 提供商、认证、模型".to_string(),
+        "完整设置 — 快速 + 人格 + 可选部分".to_string(),
     ];
-    let mode_pick = hermes_cli::curses_select("Choose setup mode", &mode_labels, 0);
+    let mode_pick = hermes_cli::curses_select("选择设置模式", &mode_labels, 0);
     let full_setup = mode_pick.confirmed && mode_pick.index == 1;
 
     // 4. Prompt for provider first (upstream parity: provider before model).
@@ -1038,9 +1038,9 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
             )
         })
         .collect();
-    println!("\nSetup order: provider -> auth -> model.");
+    println!("\n设置顺序：提供商 -> 认证 -> 模型。");
     let selected =
-        hermes_cli::curses_select("Select provider", &provider_labels, default_provider_index);
+        hermes_cli::curses_select("选择提供商", &provider_labels, default_provider_index);
     let selected_option = provider_defaults
         .get(selected.index)
         .unwrap_or(&provider_defaults[default_provider_index]);
@@ -1075,7 +1075,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
             SetupOAuth::Nous => {
                 let (resolved, auth_path, _imported_existing, state) =
                     resolve_or_fresh_login_nous(&manager, true).await?;
-                println!("  ✓ Saved Nous OAuth state: {}", auth_path.display());
+                println!("  ✓ 已保存 Nous OAuth 状态：{}", auth_path.display());
                 selected_base_url_override = Some(resolved.base_url);
                 let portal = Some(state.portal_base_url.trim().trim_end_matches('/'))
                     .filter(|s| !s.is_empty())
@@ -1091,7 +1091,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                 let imported = discover_existing_openai_codex_oauth()?;
                 let state = if let Some(imported) = imported {
                     println!(
-                        "  ✓ Detected existing OpenAI Codex OAuth session: {}",
+                        "  ✓ 检测到现有 OpenAI Codex OAuth 会话：{}",
                         imported.source_path.display()
                     );
                     imported.state
@@ -1100,7 +1100,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                 };
                 let auth_path = save_codex_auth_state(&state)?;
                 println!(
-                    "  ✓ Saved OpenAI Codex OAuth state: {}",
+                    "  ✓ 已保存 OpenAI Codex OAuth 状态：{}",
                     auth_path.display()
                 );
                 manager
@@ -1125,7 +1125,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                 let imported = discover_existing_openai_oauth()?;
                 let state = if let Some(imported) = imported {
                     println!(
-                        "  ✓ Detected existing OpenAI OAuth session: {}",
+                        "  ✓ 检测到现有 OpenAI OAuth 会话：{}",
                         imported.source_path.display()
                     );
                     imported.state
@@ -1133,7 +1133,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                     login_openai_device_code(CodexDeviceCodeOptions::default()).await?
                 };
                 let auth_path = save_openai_auth_state(&state)?;
-                println!("  ✓ Saved OpenAI OAuth state: {}", auth_path.display());
+                println!("  ✓ 已保存 OpenAI OAuth 状态：{}", auth_path.display());
                 manager
                     .save_credential(OAuthCredential {
                         provider: "openai".to_string(),
@@ -1156,7 +1156,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                 let imported = discover_existing_anthropic_oauth()?;
                 let (source_label, state) = if let Some(imported) = imported {
                     println!(
-                        "  ✓ Detected existing Anthropic OAuth session: {}",
+                        "  ✓ 检测到现有 Anthropic OAuth 会话：{}",
                         imported.source_path.display()
                     );
                     (imported.source, imported.state)
@@ -1173,7 +1173,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                     "source": source_label,
                 });
                 let auth_path = save_provider_auth_state("anthropic", auth_state)?;
-                println!("  ✓ Saved Anthropic OAuth state: {}", auth_path.display());
+                println!("  ✓ 已保存 Anthropic OAuth 状态：{}", auth_path.display());
                 manager
                     .save_credential(OAuthCredential {
                         provider: "anthropic".to_string(),
@@ -1197,7 +1197,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                 let auth_state = serde_json::to_value(&creds.tokens)
                     .map_err(|e| AgentError::Config(format!("encode state: {}", e)))?;
                 let auth_path = save_provider_auth_state("qwen-oauth", auth_state)?;
-                println!("  ✓ Saved Qwen OAuth state: {}", auth_path.display());
+                println!("  ✓ 已保存 Qwen OAuth 状态：{}", auth_path.display());
                 manager
                     .save_credential(OAuthCredential {
                         provider: "qwen-oauth".to_string(),
@@ -1225,7 +1225,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                 });
                 let auth_path = save_provider_auth_state("google-gemini-cli", auth_state)?;
                 println!(
-                    "  ✓ Saved Google Gemini OAuth state: {}",
+                    "  ✓ 已保存 Google Gemini OAuth 状态：{}",
                     auth_path.display()
                 );
                 manager
@@ -1246,7 +1246,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
 
     if selected_provider == "nous" {
         if selected_nous_oauth_authenticated {
-            print!("\nEnable Nous managed tool-gateway integrations (recommended) [Y/n]: ");
+            print!("\n启用 Nous 托管的工具网关集成（推荐）[Y/n]：");
             io::stdout().flush().ok();
             let mut answer = String::new();
             stdin.read_line(&mut answer).ok();
@@ -1254,10 +1254,10 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
             selected_nous_managed_tools_enabled = Some(enable);
         } else {
             println!(
-                "\nNote: Nous managed tool-gateway integrations require Nous OAuth login in setup."
+                "\n注意：Nous 托管的工具网关集成需要在设置中登录 Nous OAuth。"
             );
             println!(
-                "      Re-run setup with Nous OAuth, then set {}=1 if needed.",
+                "      用 Nous OAuth 重新运行设置，必要时再设置 {}=1。",
                 HERMES_ENABLE_NOUS_MANAGED_TOOLS_ENV_KEY
             );
         }
@@ -1265,7 +1265,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
 
     if selected_provider == "bedrock" {
         println!(
-            "\nAWS Bedrock uses AWS credential chain (env/profile/role). Skipping API key prompt."
+            "\nAWS Bedrock 使用 AWS 凭证链（环境/配置档/角色）。跳过 API 密钥提示。"
         );
     } else if selected_provider == "vertex" {
         let current = load_user_config_file(&config_path)
@@ -1274,12 +1274,12 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
         selected_vertex_config = Some(prompt_vertex_setup(&stdin, &env_path, current));
     } else if !setup_provider_requires_api_key(&selected_provider) {
         println!(
-            "\n{} is a local/self-host OpenAI-compatible backend. API key is optional.",
+            "\n{} 是本地/自托管的 OpenAI 兼容后端。API 密钥可选。",
             selected_provider_label
         );
         if has_selected_provider_env_key {
             print!(
-                "{} API key (optional, leave blank to keep {} from environment/{}): ",
+                "{} API 密钥（可选，留空保留 {}，来自环境/{}）：",
                 selected_provider_label,
                 env_keys_display,
                 env_path.display()
@@ -1291,14 +1291,14 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
     } else if !stored_provider_secret_in_vault {
         if has_selected_provider_env_key {
             print!(
-                "\n{} API key (leave blank to keep {} from environment/{}): ",
+                "\n{} API 密钥（留空保留 {}，来自环境/{}）：",
                 selected_provider_label,
                 env_keys_display,
                 env_path.display()
             );
         } else {
             print!(
-                "\n{} API key (leave blank to skip): ",
+                "\n{} API 密钥（留空跳过）：",
                 selected_provider_label
             );
         }
@@ -1309,7 +1309,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
 
     if !api_key.is_empty() {
         print!(
-            "Store {} key in encrypted vault (recommended) [Y/n]: ",
+            "将 {} 密钥存入加密保险库（推荐）[Y/n]：",
             selected_provider_label
         );
         io::stdout().flush().ok();
@@ -1352,7 +1352,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
         }
     };
     if displayed_suggested_models.is_empty() {
-        print!("Model ID for {} [{}]: ", selected_provider_label, model);
+        print!("{} 的模型 ID [{}]：", selected_provider_label, model);
         io::stdout().flush().ok();
         let mut model_override = String::new();
         stdin.read_line(&mut model_override).ok();
@@ -1365,15 +1365,15 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
             .iter()
             .map(|candidate| qualify_model(candidate))
             .collect();
-        suggested_labels.push("Custom model ID…".to_string());
+        suggested_labels.push("自定义模型 ID…".to_string());
         let model_title = if matches!(selected_provider.as_str(), "nous" | "nous-api") {
             format!(
-                "Select {} model ({} available)",
+                "选择 {} 模型（{} 个可用）",
                 selected_provider_label,
                 displayed_suggested_models.len()
             )
         } else {
-            format!("Select {} model", selected_provider_label)
+            format!("选择 {} 模型", selected_provider_label)
         };
         let default_model_index =
             setup_default_model_pick_index(&selected_provider, &model, &displayed_suggested_models);
@@ -1383,7 +1383,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
             model = qualify_model(&displayed_suggested_models[suggested_pick.index]);
         } else if suggested_pick.confirmed {
             print!(
-                "Custom model ID for {} (provider prefix optional) [{}]: ",
+                "{} 的自定义模型 ID（提供商前缀可选）[{}]：",
                 selected_provider_label, model
             );
             io::stdout().flush().ok();
@@ -1404,12 +1404,12 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
     let personality = if full_setup {
         let builtin_personalities = hermes_agent::builtin_personality_names();
         let builtin_descriptions = hermes_agent::builtin_personality_descriptions();
-        println!("\nBuilt-in personality guide:");
+        println!("\n内置人格说明：");
         for (name, usage) in builtin_descriptions {
             println!("  - {:<14} {}", name, usage);
         }
         print!(
-            "\nPersonality (default, {}) [default]: ",
+            "\n人格（default，{}）[default]：",
             builtin_personalities.join(", ")
         );
         io::stdout().flush().ok();
@@ -1426,27 +1426,27 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
                     .any(|name| name.eq_ignore_ascii_case(personality))
             {
                 println!(
-                    "  ! '{}' is not built-in. Hermes will look for personalities/{}.md.",
+                    "  ! '{}' 不是内置人格。Hermes 将查找 personalities/{}.md。",
                     personality, personality
                 );
             }
             personality.to_string()
         }
     } else {
-        println!("\nQuick setup: using default personality.");
+        println!("\n快速设置：使用默认人格。");
         "default".to_string()
     };
 
     // 8. Write config.yaml
     let mut overwrite_config = true;
     if config_path.exists() {
-        print!("\nconfig.yaml already exists. Overwrite? [y/N]: ");
+        print!("\nconfig.yaml 已存在。覆盖吗？[y/N]：");
         io::stdout().flush().ok();
         let mut answer = String::new();
         stdin.read_line(&mut answer).ok();
         if !answer.trim().eq_ignore_ascii_case("y") {
             overwrite_config = false;
-            println!("Keeping existing config.yaml.");
+            println!("保留现有 config.yaml。");
         }
     }
 
@@ -1472,13 +1472,13 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
             provider.api_key = Some(api_key.clone());
         } else if stored_provider_secret_in_vault {
             println!(
-                "  ✓ Stored {} key in encrypted vault: {}",
+                "  ✓ 已将 {} 密钥存入加密保险库：{}",
                 selected_provider_label,
                 config_dir.join("auth").join("tokens.json").display()
             );
         } else if has_selected_provider_env_key {
             println!(
-                "  ✓ Keeping {} from environment/{} for runtime auth",
+                "  ✓ 保留 {}（来自环境/{}）用于运行时认证",
                 env_keys_display,
                 env_path.display(),
             );
@@ -1501,7 +1501,7 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
         }
         validate_config(&disk).map_err(|e| AgentError::Config(e.to_string()))?;
         edit.save(&disk).map_err(|e| AgentError::Config(e.to_string()))?;
-        println!("\n  ✓ Wrote config.yaml");
+        println!("\n  ✓ 已写入 config.yaml");
     }
 
     if let Some(enabled) = selected_nous_managed_tools_enabled {
@@ -1524,30 +1524,30 @@ async fn run_setup(cli: Cli) -> Result<(), AgentError> {
         );
         tokio::fs::write(&default_profile, profile_content)
             .await
-            .map_err(|e| AgentError::Io(format!("Failed to write profile: {}", e)))?;
-        println!("  ✓ Created default profile");
+            .map_err(|e| AgentError::Io(format!("写入配置档失败：{}", e)))?;
+        println!("  ✓ 已创建默认配置档");
     }
 
     // 7. Ensure SOUL.md contains a real default persona. Exact legacy
     // comment-only scaffolds are safe to upgrade; customized files are kept.
     match hermes_agent::ensure_default_soul_md(&config_dir)
-        .map_err(|e| AgentError::Io(format!("Failed to initialize SOUL.md: {}", e)))?
+        .map_err(|e| AgentError::Io(format!("初始化 SOUL.md 失败：{}", e)))?
     {
-        hermes_agent::SoulSeedOutcome::Created => println!("  ✓ Created SOUL.md"),
+        hermes_agent::SoulSeedOutcome::Created => println!("  ✓ 已创建 SOUL.md"),
         hermes_agent::SoulSeedOutcome::UpgradedLegacy => {
-            println!("  ✓ Upgraded legacy SOUL.md template")
+            println!("  ✓ 已升级旧版 SOUL.md 模板")
         }
         hermes_agent::SoulSeedOutcome::Preserved => {}
     }
 
-    if full_setup && prompt_yes_no("\nConfigure optional setup sections now?", true).await? {
+    if full_setup && prompt_yes_no("\n现在配置可选设置部分吗？", true).await? {
         run_optional_setup_sections(&cli, &disk).await?;
     } else if !full_setup {
-        println!("Skipped optional setup sections (quick setup mode).");
+        println!("已跳过可选设置部分（快速设置模式）。");
     }
 
-    println!("\nSetup complete! Run `reformed` to start an interactive session.");
-    println!("Run `reformed doctor` to check system requirements.");
+    println!("\n设置完成！运行 `reformed` 开始交互式会话。");
+    println!("运行 `reformed doctor` 检查系统要求。");
     Ok(())
 }
 

@@ -62,9 +62,9 @@ const APPROVALS_KEYS: &[&str] = &[
     "HERMES_SESSION_KEY",
 ];
 const APPROVALS_MANUAL: &str =
-    "Saved approval mode for this profile: manual. In this session: dangerous commands need approval.";
-const APPROVALS_OFF_INACTIVE: &str = "Saved approval mode for this profile: off. In this session: the saved off is not active, so dangerous commands still need approval. It applies only to attended local CLI and TUI sessions; cron, webhook, gateway and unattended runs stay protected.";
-const APPROVALS_OFF_ACTIVE: &str = "Saved approval mode for this profile: off. In this session: dangerous commands run without approval; hardline blocks still apply.";
+    "此配置档案保存的批准模式：manual。本会话：危险命令需要批准。";
+const APPROVALS_OFF_INACTIVE: &str = "此配置档案保存的批准模式：off。本会话：保存的 off 未生效，危险命令仍需批准。它只适用于有人值守的本地 CLI 和 TUI 会话；cron、webhook、网关和无人值守运行仍受保护。";
+const APPROVALS_OFF_ACTIVE: &str = "此配置档案保存的批准模式：off。本会话：危险命令无需批准即可运行；硬性拦截仍然生效。";
 
 /// The saved `off` is reported active only in an attended local session.
 #[tokio::test]
@@ -89,9 +89,9 @@ async fn approvals_saves_and_refuses_what_this_build_cannot_enforce() {
 
     assert_eq!(
         cli.said("/approvals", &["smart"]).await,
-        format!("Smart approval is not available in this build: no model judges commands here. {APPROVALS_MANUAL}")
+        format!("此构建不支持智能批准：这里没有模型来判定命令。{APPROVALS_MANUAL}")
     );
-    let usage = "Usage: /approvals [manual|off]";
+    let usage = "用法：/approvals [manual|off]";
     assert_eq!(cli.said("/approvals", &["ask"]).await, usage);
     assert_eq!(
         cli.said("/approvals", &["off"]).await,
@@ -106,14 +106,14 @@ async fn approvals_saves_and_refuses_what_this_build_cannot_enforce() {
     let config = break_config();
     let failed = cli.said("/approvals", &["off"]).await;
     assert!(
-        failed.starts_with("Failed to save approval mode: "),
+        failed.starts_with("保存批准模式失败："),
         "{failed}"
     );
     std::fs::remove_dir(&config).unwrap();
     std::env::set_var("HERMES_IGNORE_USER_CONFIG", "1");
     assert_eq!(
         cli.said("/approvals", &["off"]).await,
-        "Approval mode remains manual; the requested value did not become effective."
+        "批准模式仍为 manual；所请求的值未生效。"
     );
 }
 
@@ -127,13 +127,13 @@ fn the_approvals_reply_names_the_saved_mode_and_this_session_apart() {
             bypass_active,
         })
     };
-    let env = " HERMES_YOLO_MODE is set for this process and overrides the saved mode in attended sessions.";
+    let env = " 本进程已设置 HERMES_YOLO_MODE，在有人值守会话中覆盖保存的模式。";
     assert_eq!(text("manual", false, false), APPROVALS_MANUAL);
     assert_eq!(text("off", false, false), APPROVALS_OFF_INACTIVE);
     assert_eq!(text("off", false, true), APPROVALS_OFF_ACTIVE);
     assert_eq!(
         text("smart", false, false),
-        "Saved approval mode for this profile: smart (this build has no smart approver, so it is enforced as manual). In this session: dangerous commands need approval."
+        "此配置档案保存的批准模式：smart（此构建没有智能批准器，按 manual 执行）。本会话：危险命令需要批准。"
     );
     assert_eq!(
         text("manual", true, false),
@@ -141,12 +141,12 @@ fn the_approvals_reply_names_the_saved_mode_and_this_session_apart() {
     );
     assert_eq!(
         text("manual", true, true),
-        format!("Saved approval mode for this profile: manual. In this session: dangerous commands run without approval; hardline blocks still apply.{env}")
+        format!("此配置档案保存的批准模式：manual。本会话：危险命令无需批准即可运行；硬性拦截仍然生效。{env}")
     );
 }
 
-const AUTOPRUNE_USAGE: &str = "Usage: /autoprune [on|off|status]";
-const AUTOPRUNE_OFF: &str = "Auto-prune is off. `hermes sessions prune` still works any time.";
+const AUTOPRUNE_USAGE: &str = "用法：/autoprune [on|off|status]";
+const AUTOPRUNE_OFF: &str = "自动清理已关闭。`hermes sessions prune` 仍可随时使用。";
 
 #[tokio::test]
 async fn autoprune_shows_and_saves_the_start_up_prune() {
@@ -154,7 +154,7 @@ async fn autoprune_shows_and_saves_the_start_up_prune() {
 
     assert_eq!(
         cli.said("/autoprune", &[]).await,
-        format!("Auto-prune is off (default), retention 90 days. {AUTOPRUNE_USAGE}")
+        format!("自动清理为 off（默认），保留 90 天。{AUTOPRUNE_USAGE}")
     );
     std::fs::write(
         hermes_config::paths::config_path(),
@@ -163,7 +163,7 @@ async fn autoprune_shows_and_saves_the_start_up_prune() {
     .unwrap();
     assert_eq!(
         cli.said("/autoprune", &["On"]).await,
-        "Auto-prune is on: at start-up, ended sessions inactive for more than 30 days are deleted."
+        "自动清理已开启：启动时删除超过 30 天未活动的已结束会话。"
     );
     assert_eq!(
         setting("/sessions/auto_prune"),
@@ -171,13 +171,13 @@ async fn autoprune_shows_and_saves_the_start_up_prune() {
     );
     assert_eq!(
         cli.said("/autoprune", &["status"]).await,
-        format!("Auto-prune is on (your setting), retention 30 days. {AUTOPRUNE_USAGE}")
+        format!("自动清理为 on（你的设置），保留 30 天。{AUTOPRUNE_USAGE}")
     );
     let enable = cli.said("/autoprune", &["enable"]).await;
     assert_eq!(enable, cli.said("/autoprune", &["yes"]).await);
     assert_eq!(
         cli.said("/autoprune", &["later"]).await,
-        "This build never asks about auto-prune, so there is nothing to put off. Auto-prune is on."
+        "此构建从不询问自动清理，没有可推迟的事项。自动清理为 on。"
     );
     for word in ["off", "disable", "no"] {
         assert_eq!(cli.said("/autoprune", &[word]).await, AUTOPRUNE_OFF);
@@ -195,7 +195,7 @@ async fn autoprune_refuses_what_it_cannot_save() {
     assert_eq!(cli.said("/autoprune", &["off"]).await, AUTOPRUNE_OFF);
     assert_eq!(
         cli.said("/autoprune", &["snooze"]).await,
-        "This build never asks about auto-prune, so there is nothing to put off. Auto-prune is off."
+        "此构建从不询问自动清理，没有可推迟的事项。自动清理为 off。"
     );
     assert_eq!(
         cli.said("/autoprune", &["sometimes"]).await,
@@ -204,14 +204,14 @@ async fn autoprune_refuses_what_it_cannot_save() {
     let config = break_config();
     let failed = cli.said("/autoprune", &["on"]).await;
     assert!(
-        failed.starts_with("Failed to save auto-prune: "),
+        failed.starts_with("保存自动清理设置失败："),
         "{failed}"
     );
     std::fs::remove_dir(&config).unwrap();
     std::env::set_var("HERMES_IGNORE_USER_CONFIG", "1");
     assert_eq!(
         cli.said("/autoprune", &["on"]).await,
-        "Auto-prune remains off; the requested value did not become effective."
+        "自动清理仍为 off；所请求的值未生效。"
     );
 }
 
@@ -221,30 +221,30 @@ async fn battery_toggles_the_status_bar_reading_and_saves_it() {
     crate::battery::set_visible(false);
     let now = settings_commands::battery_now();
     assert!(
-        now.starts_with("Now: ")
-            || now == "No battery found, so nothing is shown."
-            || now == "This platform has no battery reader, so nothing is shown.",
+        now.starts_with("当前：")
+            || now == "未找到电池，不显示任何内容。"
+            || now == "此平台没有电量读取器，不显示任何内容。",
         "{now}"
     );
-    let on = format!("Battery in the status bar: on. {now}");
+    let on = format!("状态栏电量：on。{now}");
 
     assert_eq!(
         cli.said("/battery", &["status"]).await,
-        format!("Battery in the status bar: off. {now}")
+        format!("状态栏电量：off。{now}")
     );
     assert_eq!(cli.said("/battery", &[]).await, on);
     assert!(crate::battery::visible());
     assert_eq!(setting("/display/battery"), Some(serde_json::json!(true)));
     assert_eq!(
         cli.said("/statusbar", &["Battery", "off"]).await,
-        "Battery in the status bar: off."
+        "状态栏电量：off。"
     );
     assert_eq!(setting("/display/battery"), Some(serde_json::json!(false)));
     assert_eq!(cli.said("/battery", &["on"]).await, on);
     assert_eq!(cli.said("/battery", &["status"]).await, on);
     assert_eq!(
         cli.said("/battery", &["dim"]).await,
-        "Usage: /battery [on|off|status]"
+        "用法：/battery [on|off|status]"
     );
     assert_eq!(
         cli.said("/statusbar", &[]).await,
@@ -255,7 +255,7 @@ async fn battery_toggles_the_status_bar_reading_and_saves_it() {
     let unsaved = cli.said("/battery", &["off"]).await;
     assert!(
         unsaved.starts_with(
-            "Battery in the status bar: off. It could not be saved for the next start: "
+            "状态栏电量：off。 无法保存供下次启动使用："
         ),
         "{unsaved}"
     );
@@ -272,15 +272,15 @@ fn the_battery_reply_says_why_nothing_is_shown() {
     };
     assert_eq!(
         settings_commands::battery_now_text(false, Some(reading)),
-        "This platform has no battery reader, so nothing is shown."
+        "此平台没有电量读取器，不显示任何内容。"
     );
     assert_eq!(
         settings_commands::battery_now_text(true, Some(reading)),
-        "Now: \u{1f50b} 7%."
+        "当前：\u{1f50b} 7%。"
     );
     assert_eq!(
         settings_commands::battery_now_text(true, None),
-        "No battery found, so nothing is shown."
+        "未找到电池，不显示任何内容。"
     );
 }
 
@@ -290,17 +290,17 @@ async fn refine_starts_the_review_now_and_names_the_focus() {
 
     assert_eq!(
         cli.said("/refine", &[]).await,
-        "Nothing to refine yet: the conversation is empty."
+        "暂无可复盘内容：对话为空。"
     );
     cli.app
         .messages
         .push(hermes_core::Message::user("Use tabs here."));
     assert_eq!(
         cli.said("/refine", &[" "]).await,
-        "Refining in the background: lessons from this conversation are saved to memory and skills when the review finishes."
+        "正在后台复盘：复盘完成后，本次对话的经验将存入记忆和技能。"
     );
     assert_eq!(
         cli.said("/refine", &["naming", "rules"]).await,
-        "Refining in the background, focused on: naming rules. Lessons are saved to memory and skills when the review finishes."
+        "正在后台复盘，重点：naming rules。复盘完成后，经验将存入记忆和技能。"
     );
 }

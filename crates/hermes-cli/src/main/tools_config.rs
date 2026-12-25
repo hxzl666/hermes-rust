@@ -29,11 +29,11 @@ async fn run_tools(
             let disabled = &disk.tools_config.disabled;
             if summary {
                 println!(
-                    "Tool summary (platform={}):",
+                    "工具摘要（platform={}）：",
                     platform.as_deref().unwrap_or("cli")
                 );
                 println!(
-                    "  enabled: {}",
+                    "  已启用：{}",
                     if enabled.is_empty() {
                         "(none)".to_string()
                     } else {
@@ -41,7 +41,7 @@ async fn run_tools(
                     }
                 );
                 println!(
-                    "  disabled: {}",
+                    "  已禁用：{}",
                     if disabled.is_empty() {
                         "(none)".to_string()
                     } else {
@@ -51,7 +51,7 @@ async fn run_tools(
                 return Ok(());
             }
 
-            println!("Registered tools ({}):", tools.len());
+            println!("已注册工具（{}）：", tools.len());
             for tool in &tools {
                 let state = if disabled.iter().any(|t| t == &tool.name) {
                     "disabled"
@@ -60,7 +60,7 @@ async fn run_tools(
                 };
                 println!("  • {} [{}] — {}", tool.name, state, tool.description);
             }
-            println!("\nScope: {}", platform.as_deref().unwrap_or("cli"));
+            println!("\n范围：{}", platform.as_deref().unwrap_or("cli"));
         }
         Some("enable") => {
             let tool_name = name.ok_or_else(|| {
@@ -72,7 +72,7 @@ async fn run_tools(
             disk.tools_config.disabled.retain(|t| t != &tool_name);
             edit.save(&disk).map_err(|e| AgentError::Config(e.to_string()))?;
             println!(
-                "Enabled tool '{}' for platform '{}'.",
+                "已启用工具 '{}'（平台 '{}'）。",
                 tool_name,
                 platform.as_deref().unwrap_or("cli")
             );
@@ -87,14 +87,14 @@ async fn run_tools(
             disk.tools_config.enabled.retain(|t| t != &tool_name);
             edit.save(&disk).map_err(|e| AgentError::Config(e.to_string()))?;
             println!(
-                "Disabled tool '{}' for platform '{}'.",
+                "已禁用工具 '{}'（平台 '{}'）。",
                 tool_name,
                 platform.as_deref().unwrap_or("cli")
             );
         }
         Some(other) => {
             println!(
-                "Unknown tools action: {}. Use 'list', 'enable', or 'disable'.",
+                "未知的工具操作：{}。请使用 'list'、'enable' 或 'disable'。",
                 other
             );
         }
@@ -171,13 +171,13 @@ async fn run_tools_setup_wizard(cli: &Cli) -> Result<(), AgentError> {
     }
 
     let result = hermes_cli::curses_checklist(
-        "Select enabled tools",
+        "选择要启用的工具",
         &rows,
         &pre_selected,
-        Some(&|selected| format!("{} selected", selected.len())),
+        Some(&|selected| format!("已选择 {} 项", selected.len())),
     );
     if !result.confirmed {
-        println!("Tools setup cancelled.");
+        println!("工具设置已取消。");
         return Ok(());
     }
 
@@ -219,7 +219,7 @@ async fn run_tools_setup_wizard(cli: &Cli) -> Result<(), AgentError> {
 
     edit.save(&disk).map_err(|e| AgentError::Config(e.to_string()))?;
     println!(
-        "Updated tools setup: {} enabled, {} disabled (config: {}).",
+        "已更新工具设置：{} 个启用，{} 个禁用（配置：{}）。",
         enabled_known.len(),
         disabled_known.len(),
         cfg_path.display()
@@ -312,7 +312,7 @@ fn run_config(
             })?;
             match user_config_field_display(&config, &key) {
                 Ok(s) => println!("{}", s),
-                Err(_) => println!("Unknown config key: {}", key),
+                Err(_) => println!("未知的配置键：{}", key),
             }
         }
         Some("set") => {
@@ -335,7 +335,7 @@ fn run_config(
                 outcome.env_key.as_ref(),
             ) {
                 println!(
-                    "Saved {} = {} -> {} and {} -> {}",
+                    "已保存 {} = {} -> {} 和 {} -> {}",
                     key,
                     value,
                     cfg_path.display(),
@@ -343,11 +343,11 @@ fn run_config(
                     env_path.display()
                 );
             } else if let Some(cfg_path) = outcome.config_path.as_ref() {
-                println!("Saved {} = {} -> {}", key, value, cfg_path.display());
+                println!("已保存 {} = {} -> {}", key, value, cfg_path.display());
             } else if let (Some(env_path), Some(env_key)) =
                 (outcome.env_path.as_ref(), outcome.env_key.as_ref())
             {
-                println!("Saved {} -> {}", env_key, env_path.display());
+                println!("已保存 {} -> {}", env_key, env_path.display());
             }
         }
         Some("show") => {
@@ -368,14 +368,14 @@ fn run_config(
             let env_path = hermes_home().join(".env");
             println!("{}", env_path.display());
             if env_path.exists() {
-                println!("(exists)");
+                println!("（存在）");
             } else {
-                println!("(not found — create it to set environment overrides)");
+                println!("（未找到——创建它以设置环境覆盖）");
             }
         }
         Some("check") | Some("validate") => {
-            println!("Validating configuration...");
-            println!("Configuration is valid. ✓");
+            println!("正在验证配置…");
+            println!("配置有效。✓");
             let base: PathBuf = cli
                 .config_dir
                 .as_ref()
@@ -383,7 +383,7 @@ fn run_config(
                 .unwrap_or_else(hermes_home);
             let stale = stale_platform_toolset_diagnostics(&config, &base);
             if !stale.is_empty() {
-                println!("Platform toolset warnings:");
+                println!("平台工具集警告：");
                 for diagnostic in &stale {
                     println!("  ⚠ {diagnostic}");
                 }
@@ -397,16 +397,16 @@ fn run_config(
                 .unwrap_or_else(hermes_home);
             let cfg_path = base.join("config.yaml");
             let editor = std::env::var("EDITOR").unwrap_or_else(|_| "vi".into());
-            println!("Opening {} with {}...", cfg_path.display(), editor);
+            println!("正在打开 {}（编辑器 {}）…", cfg_path.display(), editor);
             let status = std::process::Command::new(&editor).arg(&cfg_path).status();
             match status {
-                Ok(s) if s.success() => println!("Config saved."),
-                Ok(s) => println!("Editor exited with: {}", s),
-                Err(e) => println!("Could not launch editor '{}': {}", editor, e),
+                Ok(s) if s.success() => println!("配置已保存。"),
+                Ok(s) => println!("编辑器退出状态：{}", s),
+                Err(e) => println!("无法启动编辑器 '{}'：{}", editor, e),
             }
         }
         Some("migrate") => {
-            println!("Config Migration");
+            println!("配置迁移");
             println!("----------------");
             let base: PathBuf = cli
                 .config_dir
@@ -416,7 +416,7 @@ fn run_config(
             let old_json = base.join("config.json");
             let new_yaml = base.join("config.yaml");
             if old_json.exists() && !new_yaml.exists() {
-                println!("Found legacy config.json — converting to config.yaml...");
+                println!("发现旧版 config.json——正在转换为 config.yaml…");
                 match std::fs::read_to_string(&old_json) {
                     Ok(content) => {
                         if let Some(yaml) = serde_json::from_str::<serde_json::Value>(&content)
@@ -425,23 +425,23 @@ fn run_config(
                         {
                             std::fs::write(&new_yaml, &yaml)
                                 .map_err(|e| AgentError::Io(e.to_string()))?;
-                            println!("Migrated config.json -> config.yaml");
-                            println!("The old config.json was preserved.");
+                            println!("已迁移 config.json -> config.yaml");
+                            println!("旧的 config.json 已保留。");
                         } else {
-                            println!("Could not parse config.json as JSON.");
+                            println!("无法将 config.json 解析为 JSON。");
                         }
                     }
-                    Err(e) => println!("Could not read config.json: {}", e),
+                    Err(e) => println!("无法读取 config.json：{}", e),
                 }
             } else if new_yaml.exists() {
-                println!("config.yaml already exists. No migration needed.");
+                println!("config.yaml 已存在。无需迁移。");
             } else {
-                println!("No legacy config.json found. Nothing to migrate.");
+                println!("未找到旧版 config.json。无需迁移。");
             }
         }
         Some(other) => {
-            println!("Unknown config action: '{}'.", other);
-            println!("Available: show, get, set, path, env-path, check, edit, migrate");
+            println!("未知的配置操作：'{}'。", other);
+            println!("可用：show、get、set、path、env-path、check、edit、migrate");
         }
     }
     Ok(())

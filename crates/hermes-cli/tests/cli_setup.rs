@@ -944,7 +944,7 @@ mcp_servers:
         let first_row = result.lines().find(|line| line.contains(label)).unwrap();
         assert!(first_row.contains("[✓]"), "{first_row}");
     }
-    assert!(result.contains("none selected"), "{result}");
+    assert!(result.contains("未选择"), "{result}");
     assert!(!result.contains("Opening "), "{result}");
     assert_eq!(std::fs::read_to_string(config_path).unwrap(), original);
     assert_eq!(
@@ -1061,7 +1061,7 @@ async fn full_setup_changes_known_tools_and_preserves_custom_keys() {
     )
     .await;
     assert!(
-        result.contains("Updated tools setup: 1 enabled,"),
+        result.contains("已更新工具设置：1 个启用，"),
         "{result}"
     );
     let config = hermes_config::load_user_config_file(&config_path).unwrap();

@@ -105,10 +105,10 @@ async fn run_cron(
             let mut jobs = sched.list_jobs().await;
             jobs.sort_by(|a, b| a.id.cmp(&b.id));
             if jobs.is_empty() {
-                println!("(no cron jobs in {})", data_dir.display());
+                println!("（{} 中没有定时任务）", data_dir.display());
                 return Ok(());
             }
-            println!("Cron jobs ({}):", data_dir.display());
+            println!("定时任务（{}）：", data_dir.display());
             for j in jobs {
                 if !all && matches!(j.status, hermes_cron::JobStatus::Completed) {
                     continue;
@@ -144,7 +144,7 @@ async fn run_cron(
                     job.deliver = Some(cfg);
                 } else {
                     return Err(AgentError::Config(format!(
-                        "Unknown deliver target '{}'",
+                        "未知的投递目标 '{}'",
                         raw
                     )));
                 }
@@ -180,7 +180,7 @@ async fn run_cron(
             }
             let jid = sched.create_job(job).await.map_err(cron_cli_error)?;
             println!(
-                "Created cron job id={} (persisted under {})",
+                "已创建定时任务 id={}（持久化在 {} 下）",
                 jid,
                 data_dir.display()
             );
@@ -191,7 +191,7 @@ async fn run_cron(
             let mut job = sched
                 .get_job(&jid)
                 .await
-                .ok_or_else(|| AgentError::Config(format!("unknown job id: {}", jid)))?;
+                .ok_or_else(|| AgentError::Config(format!("未知的任务 id：{}", jid)))?;
 
             if let Some(schedule) = schedule {
                 job.schedule = schedule;
@@ -212,7 +212,7 @@ async fn run_cron(
                     job.deliver = Some(cfg);
                 } else {
                     return Err(AgentError::Config(format!(
-                        "Unknown deliver target '{}'",
+                        "未知的投递目标 '{}'",
                         raw
                     )));
                 }
@@ -280,26 +280,26 @@ async fn run_cron(
                 ));
             }
             sched.update_job(&jid, job).await.map_err(cron_cli_error)?;
-            println!("Updated job {}", jid);
+            println!("已更新任务 {}", jid);
         }
         "delete" | "remove" => {
             let act = action.as_deref().unwrap_or("delete");
             let jid = resolved_id
                 .ok_or_else(|| AgentError::Config(format!("{}: use <job-id> or --id", act)))?;
             sched.remove_job(&jid).await.map_err(cron_cli_error)?;
-            println!("Deleted job {}", jid);
+            println!("已删除任务 {}", jid);
         }
         "pause" => {
             let jid = resolved_id
                 .ok_or_else(|| AgentError::Config("pause: use <job-id> or --id".into()))?;
             sched.pause_job(&jid).await.map_err(cron_cli_error)?;
-            println!("Paused job {}", jid);
+            println!("已暂停任务 {}", jid);
         }
         "resume" => {
             let jid = resolved_id
                 .ok_or_else(|| AgentError::Config("resume: use <job-id> or --id".into()))?;
             sched.resume_job(&jid).await.map_err(cron_cli_error)?;
-            println!("Resumed job {}", jid);
+            println!("已恢复任务 {}", jid);
         }
         "run" => {
             let jid = resolved_id
@@ -320,7 +320,7 @@ async fn run_cron(
             let job = sched
                 .get_job(&jid)
                 .await
-                .ok_or_else(|| AgentError::Config(format!("unknown job id: {}", jid)))?;
+                .ok_or_else(|| AgentError::Config(format!("未知的任务 id：{}", jid)))?;
             let json = serde_json::to_string_pretty(&job)
                 .map_err(|e| AgentError::Config(e.to_string()))?;
             println!("{}", json);
@@ -332,7 +332,7 @@ async fn run_cron(
                 .filter(|j| matches!(j.status, hermes_cron::JobStatus::Active))
                 .count();
             println!(
-                "Cron scheduler status: jobs_total={} active={} data_dir={}",
+                "定时调度器状态：jobs_total={} active={} data_dir={}",
                 jobs.len(),
                 active,
                 data_dir.display()
@@ -348,7 +348,7 @@ async fn run_cron(
                 .map(|j| j.id)
                 .collect();
             if due.is_empty() {
-                println!("No due jobs at {}.", now);
+                println!("{} 时没有到期任务。", now);
                 return Ok(());
             }
             let live_sched = build_live_cron_scheduler(&cli, &data_dir)?;
@@ -359,15 +359,15 @@ async fn run_cron(
             for jid in &due {
                 let result = live_sched.run_job(jid).await;
                 match result {
-                    Ok(_) => println!("tick: ran {}", jid),
-                    Err(e) => println!("tick: {} failed ({})", jid, e),
+                    Ok(_) => println!("本轮：已运行 {}", jid),
+                    Err(e) => println!("本轮：{} 失败（{}）", jid, e),
                 }
             }
-            println!("Tick complete: {} job(s) processed.", due.len());
+            println!("本轮完成：已处理 {} 个任务。", due.len());
         }
         other => {
             return Err(AgentError::Config(format!(
-                "Unknown cron action: {} (use list|create|edit|pause|resume|run|remove|delete|history|status|tick)",
+                "未知的 cron 操作：{}（使用 list|create|edit|pause|resume|run|remove|delete|history|status|tick）",
                 other
             )));
         }
@@ -525,7 +525,7 @@ async fn run_webhook(
     match action.as_deref().unwrap_or("list") {
         "list" | "ls" => {
             if !subs.is_empty() {
-                println!("Webhook subscriptions ({}):", subs_path.display());
+                println!("Webhook 订阅（{}）：", subs_path.display());
                 for (route, cfg) in &subs {
                     let events = if cfg.events.is_empty() {
                         "(all)".to_string()
@@ -540,10 +540,10 @@ async fn run_webhook(
                 println!();
             }
             if store.webhooks.is_empty() {
-                println!("(no webhooks in {})", path.display());
+                println!("（{} 中没有 webhook）", path.display());
                 return Ok(());
             }
-            println!("Webhooks ({}):", path.display());
+            println!("Webhook（{}）：", path.display());
             for w in &store.webhooks {
                 println!("  {}  {}  {}", w.id, w.url, w.created_at);
             }
@@ -596,16 +596,16 @@ async fn run_webhook(
             };
             subs.insert(route.clone(), sub);
             save_webhook_subscriptions(&subs_path, &subs)?;
-            println!("Created webhook subscription: {}", route);
-            println!("  URL path: /webhooks/{}", route);
+            println!("已创建 webhook 订阅：{}", route);
+            println!("  URL 路径：/webhooks/{}", route);
             if secret_stdout_allowed() {
-                println!("  Secret: {}", secret);
-                println!("  (plaintext output enabled via HERMES_ALLOW_SECRET_STDOUT=1)");
+                println!("  密钥：{}", secret);
+                println!("  （已通过 HERMES_ALLOW_SECRET_STDOUT=1 启用明文输出）");
             } else {
-                println!("  Secret: {}", mask_secret(&secret));
-                println!("  (set HERMES_ALLOW_SECRET_STDOUT=1 to reveal plaintext once)");
+                println!("  密钥：{}", mask_secret(&secret));
+                println!("  （设置 HERMES_ALLOW_SECRET_STDOUT=1 可一次性显示明文）");
             }
-            println!("  Deliver: {}", deliver);
+            println!("  投递：{}", deliver);
         }
         "add" => {
             let url = url
@@ -623,13 +623,13 @@ async fn run_webhook(
             };
             store.webhooks.push(rec.clone());
             hermes_cli::webhook_delivery::save_webhook_store(&path, &store)?;
-            println!("Added webhook {} -> {}", rec.id, rec.url);
+            println!("已添加 webhook {} -> {}", rec.id, rec.url);
         }
         "remove" | "rm" => {
             if let Some(route) = name.filter(|s| !s.trim().is_empty()) {
                 if subs.remove(&route).is_some() {
                     save_webhook_subscriptions(&subs_path, &subs)?;
-                    println!("Removed subscription '{}'.", route);
+                    println!("已删除订阅 '{}'。", route);
                     return Ok(());
                 }
             }
@@ -644,10 +644,10 @@ async fn run_webhook(
                 ));
             }
             if store.webhooks.len() == before {
-                println!("No matching webhook removed.");
+                println!("没有匹配的 webhook 被删除。");
             } else {
                 hermes_cli::webhook_delivery::save_webhook_store(&path, &store)?;
-                println!("Updated {}", path.display());
+                println!("已更新 {}", path.display());
             }
         }
         "test" => {
@@ -656,13 +656,13 @@ async fn run_webhook(
             })?;
             let sub = subs
                 .get(&route)
-                .ok_or_else(|| AgentError::Config(format!("No subscription named '{}'.", route)))?;
+                .ok_or_else(|| AgentError::Config(format!("没有名为 '{}' 的订阅。", route)))?;
             let body = payload.unwrap_or_else(|| {
                 r#"{"test":true,"event_type":"test","message":"Hello from hermes webhook test"}"#
                     .to_string()
             });
             let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(sub.secret.as_bytes())
-                .map_err(|e| AgentError::Config(format!("webhook hmac key: {e}")))?;
+                .map_err(|e| AgentError::Config(format!("webhook hmac 密钥：{e}")))?;
             use hmac::Mac;
             mac.update(body.as_bytes());
             let sig = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
@@ -688,17 +688,17 @@ async fn run_webhook(
                 .body(body)
                 .send()
                 .await
-                .map_err(|e| AgentError::Io(format!("webhook test send: {}", e)))?;
+                .map_err(|e| AgentError::Io(format!("webhook 测试发送：{}", e)))?;
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            println!("Test POST {} -> {}", target_url, status);
+            println!("测试 POST {} -> {}", target_url, status);
             if !text.trim().is_empty() {
                 println!("{}", text);
             }
         }
         other => {
             return Err(AgentError::Config(format!(
-                "Unknown webhook action: {} (use subscribe|add|list|remove|test)",
+                "未知的 webhook 操作：{}（使用 subscribe|add|list|remove|test）",
                 other
             )));
         }
@@ -945,7 +945,7 @@ fn run_dump(cli: Cli, session: Option<String>, output: Option<String>) -> Result
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| {
             AgentError::Io(format!(
-                "Failed to create dump output directory {}: {}",
+                "创建转储输出目录 {} 失败：{}",
                 parent.display(),
                 e
             ))
@@ -970,8 +970,8 @@ fn run_dump(cli: Cli, session: Option<String>, output: Option<String>) -> Result
         &out,
         serde_json::to_string_pretty(&payload).unwrap_or_default(),
     )
-    .map_err(|e| AgentError::Io(format!("Failed to write dump: {}", e)))?;
-    println!("Wrote dump to {}", out.display());
+    .map_err(|e| AgentError::Io(format!("写入转储失败：{}", e)))?;
+    println!("已将转储写入 {}", out.display());
     Ok(())
 }
 
@@ -1086,7 +1086,7 @@ async fn run_lumio_with_setup(
         }
         Some("logout") => {
             hermes_cli::lumio::clear_token();
-            println!("✅ Lumio token removed.");
+            println!("✅ Lumio token 已删除。");
         }
         Some("status") => match hermes_cli::lumio::load_token() {
             Some(t) => {
@@ -1095,18 +1095,18 @@ async fn run_lumio_with_setup(
                 } else {
                     &t.username
                 };
-                println!("Lumio: logged in as {}", user);
+                println!("Lumio：已登录为 {}", user);
                 println!("  API: {}", t.base_url);
                 println!("  Token: {}", mask_secret(&t.token));
             }
             None => {
-                println!("Lumio: not logged in");
-                println!("  Run `hermes lumio` to login.");
+                println!("Lumio：未登录");
+                println!("  运行 `hermes lumio` 登录。");
             }
         },
         Some(other) => {
             println!(
-                "Unknown lumio action: '{}'. Use: login, logout, status.",
+                "未知的 lumio 操作：'{}'。请使用：login、logout、status。",
                 other
             );
         }

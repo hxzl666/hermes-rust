@@ -34,9 +34,9 @@ use serde::{Deserialize, Serialize};
 use super::{emit_command_output, AgentError, App, CommandResult};
 use put_back::restore;
 
-const USAGE: &str = "Usage:\n  /backup snapshot [list|create [label]|restore <id|number>|prune [N]]\n  /backup storage [--json]\n  /backup status [--json]\n  /backup export [profile] [-o <file>]\n  /backup import <file> [--name <profile>]";
+const USAGE: &str = "用法：\n  /backup snapshot [list|create [label]|restore <id|number>|prune [N]]\n  /backup storage [--json]\n  /backup status [--json]\n  /backup export [profile] [-o <file>]\n  /backup import <file> [--name <profile>]";
 const PRUNE_USAGE: &str =
-    "Usage: /backup snapshot prune [N], where N is how many snapshots to keep";
+    "用法：/backup snapshot prune [N], where N is how many snapshots to keep";
 const SNAPSHOTS: &str = "state-snapshots";
 const MANIFEST: &str = "manifest.json";
 const READ: OpenFlags = OpenFlags::SQLITE_OPEN_READ_ONLY;
@@ -168,7 +168,7 @@ fn snapshot(home: &Path, args: &[&str]) -> String {
         "restore" | "rewind" => match rest.first() {
             Some(id) => restore(home, id).unwrap_or_else(|e| format!("Snapshot not restored: {e}")),
             None => format!(
-                "Usage: /backup snapshot restore <id|number>{}",
+                "用法：/backup snapshot restore <id|number>{}",
                 snapshot_ids(&root)
                     .first()
                     .map(|id| format!("\nMost recent: {}", printable(id)))

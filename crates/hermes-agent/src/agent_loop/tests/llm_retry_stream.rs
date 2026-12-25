@@ -865,7 +865,7 @@
         assert!(result.is_ok());
         let rows = captured.lock().expect("captured lock");
         assert!(rows.iter().any(|(kind, msg)| {
-            kind == "lifecycle" && msg.contains("Empty assistant response — retrying")
+            kind == "lifecycle" && msg.contains("模型返回为空——重试中")
         }));
     }
 
@@ -938,7 +938,7 @@
         assert_eq!(*provider.calls.lock().expect("calls lock"), 1);
         let rows = captured.lock().expect("captured lock");
         assert!(!rows.iter().any(|(kind, msg)| {
-            kind == "lifecycle" && msg.contains("Empty assistant response — retrying")
+            kind == "lifecycle" && msg.contains("模型返回为空——重试中")
         }));
     }
 
@@ -1500,8 +1500,8 @@
         );
         let notices = notices.lock().unwrap();
         assert_eq!(notices.len(), 2);
-        assert!(notices[0].starts_with("Reasoning-only response"));
-        assert!(notices[1].starts_with("Empty assistant response"));
+        assert!(notices[0].starts_with("仅有推理、无正文"));
+        assert!(notices[1].starts_with("模型返回为空"));
     }
 
     #[tokio::test]
@@ -1525,7 +1525,7 @@
             let interrupt = agent.interrupt.clone();
             let agent = agent.with_callbacks(AgentCallbacks {
                 status_callback: Some(Arc::new(move |kind, message| {
-                    if kind == "lifecycle" && message.starts_with("LLM API retry in ") {
+                    if kind == "lifecycle" && message.starts_with("模型接口 ") {
                         interrupt.interrupt(None);
                     }
                 })),
@@ -2204,7 +2204,7 @@
         let agent = AgentLoop::new(config, Arc::new(registry), provider.clone()).with_callbacks(
             AgentCallbacks {
                 status_callback: Some(Arc::new(move |kind, message| {
-                    if kind == "lifecycle" && message.starts_with("Truncated tool arguments") {
+                    if kind == "lifecycle" && message.starts_with("工具参数被截断") {
                         captured.lock().unwrap().push(message.to_owned());
                     }
                 })),
@@ -2296,8 +2296,8 @@
             .with_callbacks(AgentCallbacks {
                 status_callback: Some(Arc::new(move |kind, message| {
                     if kind == "lifecycle"
-                        && (message.starts_with("Invalid tool JSON")
-                            || message.starts_with("Max invalid JSON"))
+                        && (message.starts_with("工具 JSON 参数无效")
+                            || message.starts_with("无效 JSON 重试已达上限"))
                     {
                         captured.lock().unwrap().push(message.to_owned());
                     }
@@ -2320,8 +2320,8 @@
         assert_eq!(
             notices.lock().unwrap().as_slice(),
             [
-                "Invalid tool JSON arguments — retrying (1/2)",
-                "Max invalid JSON retries reached (2); returning tool errors",
+                "工具 JSON 参数无效——重试中（1/2）",
+                "无效 JSON 重试已达上限（2），返回工具错误",
             ]
         );
         assert!(result.messages.iter().all(|row| {
@@ -2516,7 +2516,7 @@
         assert_eq!(*provider.calls.lock().expect("calls lock"), 2);
         assert!(seen.lock().expect("seen lock").iter().any(|text| {
             text.to_lowercase()
-                .contains("connection dropped mid tool-call; reconnecting")
+                .contains("工具调用中连接中断，正在重连")
         }));
     }
 
@@ -2554,7 +2554,7 @@
         assert_eq!(*provider.calls.lock().expect("calls lock"), 2);
         assert!(seen.lock().expect("seen lock").iter().any(|text| {
             text.to_lowercase()
-                .contains("connection dropped mid tool-call; reconnecting")
+                .contains("工具调用中连接中断，正在重连")
         }));
     }
 
@@ -2590,7 +2590,7 @@
         assert_eq!(*provider.calls.lock().expect("calls lock"), 1);
         assert!(!seen.lock().expect("seen lock").iter().any(|text| {
             text.to_lowercase()
-                .contains("connection dropped mid tool-call; reconnecting")
+                .contains("工具调用中连接中断，正在重连")
         }));
     }
 

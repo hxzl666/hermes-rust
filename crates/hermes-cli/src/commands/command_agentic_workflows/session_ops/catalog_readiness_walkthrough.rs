@@ -368,7 +368,7 @@ async fn handle_boot_command(app: &mut App, args: &[&str]) -> Result<CommandResu
                 let Some(profile) = BootProfile::parse(other) else {
                     emit_command_output(
                         app,
-                        "Usage: /boot profile [status|list|dev|standard|prod|clear]",
+                        "用法：/boot profile [status|list|dev|standard|prod|clear]",
                     );
                     return Ok(CommandResult::Handled);
                 };
@@ -604,7 +604,7 @@ fn render_walkthrough_status(state: &WalkthroughState) -> String {
         let _ = writeln!(out, "    cmd: {}", step.command);
         let _ = writeln!(out, "    done_when: {}", step.success_signal);
     }
-    out.push_str("\nUsage: /walkthrough start [quick|full] | /walkthrough next | /walkthrough done <step-id> | /walkthrough reset | /walkthrough insights");
+    out.push_str("\n用法：/walkthrough start [quick|full] | /walkthrough next | /walkthrough done <step-id> | /walkthrough reset | /walkthrough insights");
     out
 }
 
@@ -745,7 +745,7 @@ fn handle_walkthrough_command(app: &mut App, args: &[&str]) -> Result<CommandRes
         }
         "done" => {
             let Some(step_id) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /walkthrough done <step-id>");
+                emit_command_output(app, "用法：/walkthrough done <step-id>");
                 return Ok(CommandResult::Handled);
             };
             let mut state = load_walkthrough_state();
@@ -808,7 +808,7 @@ fn handle_walkthrough_command(app: &mut App, args: &[&str]) -> Result<CommandRes
         }
         _ => emit_command_output(
             app,
-            "Usage: /walkthrough [status|start [quick|full]|next|done <step-id>|reset|insights]",
+            "用法：/walkthrough [status|start [quick|full]|next|done <step-id>|reset|insights]",
         ),
     }
     Ok(CommandResult::Handled)

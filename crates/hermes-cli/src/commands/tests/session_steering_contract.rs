@@ -9,7 +9,7 @@ async fn non_tui_ask_displays_options_and_picks_the_recommended_default() {
     }
     let mut app = build_test_app_with_stream(&hermes_config::hermes_home()).await;
     let usage = command_output(&mut app, "/ask", &[]).await;
-    assert!(usage.contains("Usage: `/ask <question>"));
+    assert!(usage.contains("用法：`/ask <question>"));
     let incomplete = command_output(&mut app, "/ask", &["Which note? | "]).await;
     assert!(incomplete.contains("For non-TUI usage provide options"));
 
@@ -134,7 +134,7 @@ async fn subgoal_commands_persist_state_and_leave_it_unchanged_after_invalid_edi
     assert_eq!(saved["items"][0]["status"], "pending");
     assert_eq!(saved["items"][1]["status"], "impossible");
     for (args, expected) in [
-        (&["remove"][..], "Usage: /subgoal remove <n>"),
+        (&["remove"][..], "用法：/subgoal remove <n>"),
         (&["done", "first"], "must be an integer"),
         (&["undo", "0"], "out of range"),
         (&["impossible", "3"], "out of range"),
@@ -183,17 +183,17 @@ async fn session_checkpoints_compare_merge_and_rewind_local_messages() {
 
     for (command, args, expected) in [
         ("/branch", &["list"][..], "No snapshots found"),
-        ("/branch", &["help"][..], "Usage: /branch"),
-        ("/branch", &["diff"][..], "Usage: /branch diff"),
-        ("/branch", &["merge"][..], "Usage: /branch merge"),
+        ("/branch", &["help"][..], "用法：/branch"),
+        ("/branch", &["diff"][..], "用法：/branch diff"),
+        ("/branch", &["merge"][..], "用法：/branch merge"),
         (
             "/rollback",
             &["latest"][..],
             "No snapshots available to rollback",
         ),
-        ("/rollback", &["load"][..], "Usage: /rollback load"),
+        ("/rollback", &["load"][..], "用法：/rollback load"),
         ("/timetravel", &["help"][..], "jump to named snapshot"),
-        ("/timetravel", &["goto"][..], "Usage: /timetravel goto"),
+        ("/timetravel", &["goto"][..], "用法：/timetravel goto"),
         (
             "/timetravel",
             &["unknown"][..],

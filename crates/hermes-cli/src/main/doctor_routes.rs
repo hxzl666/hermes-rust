@@ -101,13 +101,13 @@ async fn run_doctor(
     snapshot_path: Option<String>,
     bundle: bool,
 ) -> Result<(), AgentError> {
-    println!("Reformed Agent — System Check");
+    println!("Reformed Agent — 系统检查");
     println!("===========================\n");
 
     let mut checks: Vec<serde_json::Value> = Vec::new();
     let config_dir = hermes_config::hermes_home();
     let self_heal_actions = if self_heal {
-        println!("Self-heal actions:");
+        println!("自愈操作：");
         let actions = run_doctor_self_heal(&cli);
         for action in &actions {
             let status = action
@@ -129,11 +129,11 @@ async fn run_doctor(
     };
 
     let config_dir_ok = config_dir.exists();
-    print!("Config directory ({})... ", config_dir.display());
+    print!("配置目录（{}）… ", config_dir.display());
     if config_dir_ok {
         println!("✓");
     } else {
-        println!("✗ (run `reformed setup`)");
+        println!("✗（运行 `reformed setup`）");
     }
     checks.push(serde_json::json!({
         "name": "config_dir",
@@ -147,7 +147,7 @@ async fn run_doctor(
     if config_yaml_ok {
         println!("✓");
     } else {
-        println!("✗ (run `reformed setup`)");
+        println!("✗（运行 `reformed setup`）");
     }
     checks.push(serde_json::json!({
         "name": "config_yaml",
@@ -165,9 +165,9 @@ async fn run_doctor(
     if env_path.exists() {
         println!("✓");
     } else if let Some(ref p) = project_env {
-        println!("✓ (using fallback {})", p.display());
+        println!("✓（使用备用 {}）", p.display());
     } else {
-        println!("✗ (run `reformed setup`)");
+        println!("✗（运行 `reformed setup`）");
     }
     checks.push(serde_json::json!({
         "name": "env_file",
@@ -178,11 +178,11 @@ async fn run_doctor(
 
     let soul_path = config_dir.join("SOUL.md");
     let soul_ok = soul_path.exists();
-    print!("SOUL.md persona file... ");
+    print!("SOUL.md 人格文件… ");
     if soul_ok {
         println!("✓");
     } else {
-        println!("✗ (will be created by `reformed setup` or installer)");
+        println!("✗（将由 `reformed setup` 或安装程序创建）");
     }
     checks.push(serde_json::json!({
         "name": "soul_md",
@@ -216,14 +216,14 @@ async fn run_doctor(
         ("FIRECRAWL_API_KEY", "Firecrawl (web extract)"),
     ];
 
-    println!("\nAPI Keys:");
+    println!("\nAPI 密钥：");
     for (env_var, name) in &api_checks {
         let ok = has_key(env_var);
         print!("  {} ({})... ", name, env_var);
         if ok {
             println!("✓");
         } else {
-            println!("✗ (not set)");
+            println!("✗（未设置）");
         }
         checks.push(serde_json::json!({
             "name": format!("api_key_{env_var}"),
@@ -231,7 +231,7 @@ async fn run_doctor(
         }));
     }
 
-    println!("\nExternal tools:");
+    println!("\n外部工具：");
     let tool_checks = [
         ("docker", "Docker", false),
         ("ssh", "SSH", false),
@@ -253,7 +253,7 @@ async fn run_doctor(
             match (found, *optional) {
                 (true, _) => "✓",
                 (false, true) => "(optional, not found)",
-                (false, false) => "✗ (not found)",
+                (false, false) => "✗（未找到）",
             }
         );
         let ok = found || *optional;
@@ -264,7 +264,7 @@ async fn run_doctor(
         }));
     }
 
-    println!("\nInstall:");
+    println!("\n安装：");
     // Only reported and compared with PATH entries; nothing is trusted or run from it.
     let running = std::env::current_exe().unwrap_or_default(); // nosemgrep: rust.lang.security.current-exe.current-exe
     let canonical = running.canonicalize().unwrap_or_else(|_| running.clone());
@@ -301,18 +301,18 @@ async fn run_doctor(
         "loaded": false
     });
     let mut loaded_config: Option<GatewayConfig> = None;
-    println!("\nConfiguration:");
-    print!("  Loading config... ");
+    println!("\n配置：");
+    print!("  正在加载配置… ");
     match load_config(cli.config_dir.as_deref()) {
         Ok(config) => {
             println!("✓");
             println!(
-                "  Model: {}",
+                "  模型：{}",
                 config.model.as_deref().unwrap_or("(default)")
             );
-            println!("  Max turns: {}", config.max_turns);
+            println!("  最大轮数：{}", config.max_turns);
             let platform_count = config.platforms.iter().filter(|(_, p)| p.enabled).count();
-            println!("  Enabled platforms: {}", platform_count);
+            println!("  已启用平台：{}", platform_count);
             loaded_config = Some(config.clone());
             config_summary = serde_json::json!({
                 "loaded": true,
@@ -335,7 +335,7 @@ async fn run_doctor(
         }
     }
 
-    println!("\nLocal backend endpoints:");
+    println!("\n本地后端端点：");
     for spec in hermes_provider_runtime::local_backend_specs() {
         let provider = spec.provider;
         let base_url = hermes_provider_runtime::local_backend_resolved_base_url(
@@ -357,7 +357,7 @@ async fn run_doctor(
             "  {:<24} ... {}",
             spec.display_name,
             if reachable {
-                "✓ reachable"
+                "✓ 可达"
             } else {
                 "(optional, endpoint not reachable)"
             }
@@ -380,9 +380,9 @@ async fn run_doctor(
     }
 
     let elite = build_elite_doctor_diagnostics(&cli);
-    println!("\nElite diagnostics:");
+    println!("\nElite 诊断：");
     println!(
-        "  provenance key... {}",
+        "  来源签名密钥… {}",
         if elite["provenance"]["exists"].as_bool().unwrap_or(false) {
             "✓"
         } else {
@@ -390,11 +390,11 @@ async fn run_doctor(
         }
     );
     println!(
-        "  route-learning entries... {}",
+        "  路由学习条目… {}",
         elite["route_learning"]["entries"].as_u64().unwrap_or(0)
     );
     println!(
-        "  route-health... {}",
+        "  路由健康… {}",
         if elite["route_health"]["available"]
             .as_bool()
             .unwrap_or(false)
@@ -407,12 +407,12 @@ async fn run_doctor(
         }
     );
     println!(
-        "  tool-policy mode/preset... {}/{}",
+        "  工具策略模式/预设… {}/{}",
         elite["tool_policy"]["mode"].as_str().unwrap_or("unknown"),
         elite["tool_policy"]["preset"].as_str().unwrap_or("unknown")
     );
     println!(
-        "  elite gate runner... {} {}",
+        "  elite 门禁运行器… {} {}",
         elite["elite_gate"]["runner"].as_str().unwrap_or("unknown"),
         if elite["elite_gate"]["script_available"]
             .as_bool()
@@ -424,7 +424,7 @@ async fn run_doctor(
         }
     );
     println!(
-        "  governance... {}",
+        "  治理… {}",
         hermes_cli::commands::format_governance_doctor_line(&elite["governance"])
     );
     checks.push(serde_json::json!({
@@ -446,7 +446,7 @@ async fn run_doctor(
 
     if snapshot || bundle {
         let out = write_doctor_snapshot(&cli, &snapshot_payload, snapshot_path.as_deref())?;
-        println!("\nDoctor snapshot: {}", out.display());
+        println!("\nDoctor 快照：{}", out.display());
         let sig_result = tokio::fs::read(&out)
             .await
             .map_err(|e| AgentError::Io(e.to_string()))
@@ -454,7 +454,7 @@ async fn run_doctor(
             .and_then(|sig| write_provenance_sidecar(&out, &sig));
         match sig_result {
             Ok(sig_path) => {
-                println!("Snapshot signature: {}", sig_path.display());
+                println!("快照签名：{}", sig_path.display());
                 checks.push(serde_json::json!({
                     "name": "snapshot_provenance",
                     "ok": true,
@@ -471,11 +471,11 @@ async fn run_doctor(
         }
         if bundle {
             let bundle_path = build_doctor_support_bundle(&cli, &out)?;
-            println!("Support bundle: {}", bundle_path.display());
+            println!("支持包：{}", bundle_path.display());
         }
     }
 
-    println!("\nDone.");
+    println!("\n完成。");
     Ok(())
 }
 
@@ -484,11 +484,11 @@ async fn append_deep_doctor_checks(
     checks: &mut Vec<serde_json::Value>,
     contextlattice_health_url: &str,
 ) -> Result<(), AgentError> {
-    println!("\nDeep diagnostics:");
+    println!("\n深度诊断：");
     let svc = gateway_service_status()?;
     let svc_ok = svc.is_some();
     println!(
-        "  gateway service... {}",
+        "  网关服务… {}",
         if svc_ok { "✓" } else { "(not detected)" }
     );
     checks.push(serde_json::json!({
@@ -507,7 +507,7 @@ async fn append_deep_doctor_checks(
         .map(|resp| resp.status().is_success())
         .unwrap_or(false);
     println!(
-        "  contextlattice health... {}",
+        "  contextlattice 健康状态… {}",
         if cl_health { "✓" } else { "✗" }
     );
     checks.push(serde_json::json!({
@@ -533,7 +533,7 @@ async fn append_deep_doctor_checks(
         .iter()
         .all(|entry| entry.hash_chain_ok && entry.invalid_lines == 0);
     println!(
-        "  replay traces... {} ({} files, chain {})",
+        "  回放轨迹… {}（{} 个文件，链 {}）",
         if replay_count > 0 { "✓" } else { "(none)" },
         replay_count,
         if replay_chain_ok { "ok" } else { "warn" }
@@ -1339,7 +1339,7 @@ async fn run_elite_check(_cli: Cli, json: bool, strict: bool) -> Result<(), Agen
     } else {
         let status = if ok { "PASSED" } else { "FAILED" };
         println!("[elite-sync-gate] {status} (passed={passed}/{total})");
-        println!("[elite-sync-gate] Report: {}", report_path.display());
+        println!("[elite-sync-gate] 报告：{}", report_path.display());
     }
 
     if strict && !ok {
@@ -1372,13 +1372,13 @@ async fn run_verify_provenance(
     };
     if verification.ok {
         if !json {
-            println!("Provenance verification: ✓");
+            println!("来源验证：✓");
         }
         println!("{rendered}");
         return Ok(());
     }
     if !json {
-        println!("Provenance verification: ✗");
+        println!("来源验证：✗");
     }
     println!("{rendered}");
     if strict {

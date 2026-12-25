@@ -876,7 +876,7 @@ impl AgentLoop {
                                                 self.emit_status(
                                                     "lifecycle",
                                                     &format!(
-                                                        "Model/tool-schema mismatch on {}:{}; auto-routed to {} for this turn",
+                                                        "模型与工具定义不匹配（{}:{}），本轮已自动切换到 {}",
                                                         provider_name, model_name, fallback_model_name
                                                     ),
                                                 );
@@ -909,7 +909,7 @@ impl AgentLoop {
                                     Ok(resp) => {
                                         self.emit_status(
                                             "lifecycle",
-                                            "Model/tool-schema mismatch detected; retried once without tools for this turn",
+                                            "检测到模型与工具定义不匹配，本轮已去掉工具重试一次",
                                         );
                                         return Ok(resp);
                                     }
@@ -964,6 +964,11 @@ impl AgentLoop {
                                         } else {
                                             "All retries exhausted"
                                         };
+                                        let reason_zh = if eager_failover {
+                                            "已限流，凭证池轮换无法恢复"
+                                        } else {
+                                            "重试已用尽"
+                                        };
                                         tracing::info!(
                                             "{} on {}. Trying fallback: {}",
                                             reason,
@@ -992,8 +997,8 @@ impl AgentLoop {
                                                 self.emit_status(
                                                     "lifecycle",
                                                     &format!(
-                                                        "{}; failover recovered request via {}",
-                                                        reason, fallback
+                                                        "{}；已通过备用线路 {} 恢复请求",
+                                                        reason_zh, fallback
                                                     ),
                                                 );
                                                 return Ok(resp);
@@ -1049,7 +1054,7 @@ impl AgentLoop {
                             self.emit_status(
                                 "lifecycle",
                                 &format!(
-                                    "LLM API retry in {}ms (attempt {}/{})",
+                                    "模型接口 {} 毫秒后重试（第 {}/{} 次）",
                                     delay_ms, next_attempt, effective_max_retries
                                 ),
                             );
@@ -1480,7 +1485,7 @@ impl AgentLoop {
                                 on_chunk(StreamChunk {
                                     delta: Some(hermes_core::StreamDelta {
                                         content: Some(
-                                            "\n\n[connection dropped mid tool-call; reconnecting...]\n\n"
+                                            "\n\n[工具调用中连接中断，正在重连…]\n\n"
                                                 .to_string(),
                                         ),
                                         tool_calls: None,
@@ -1492,7 +1497,7 @@ impl AgentLoop {
                                 self.emit_status(
                                     "lifecycle",
                                     &format!(
-                                        "Connection dropped mid tool-call; reconnecting (attempt {}/{})",
+                                        "工具调用中连接中断，正在重连（第 {}/{} 次）",
                                         next_attempt, total_attempts
                                     ),
                                 );

@@ -128,7 +128,7 @@ impl AgentLoop {
             self.emit_status(
                 "lifecycle",
                 &format!(
-                    "Reliability guard switching route to `{}` after degradation.",
+                    "可靠性守护：线路降级，已切换到 `{}`。",
                     model
                 ),
             );
@@ -275,7 +275,7 @@ impl AgentLoop {
             self.emit_status(
                 "lifecycle",
                 &format!(
-                    "Reasoning-only response — retrying ({}/{})",
+                    "仅有推理、无正文——重试中（{}/{}）",
                     *inner_thinking, self.config.thinking_prefill_max_retries
                 ),
             );
@@ -296,7 +296,7 @@ impl AgentLoop {
             self.emit_status(
                 "lifecycle",
                 &format!(
-                    "Empty assistant response — retrying ({}/{})",
+                    "模型返回为空——重试中（{}/{}）",
                     *inner_empty, self.config.empty_content_max_retries
                 ),
             );

@@ -57,7 +57,7 @@ async fn verify_replay_command(home: &Path) {
         (&["trace", "toggle"], "Replay trace mode: ON"),
         (&["trace", "off"], "Replay trace mode: OFF"),
         (&["trace", "help"], "Replay trace controls:"),
-        (&["trace", "unknown"], "Usage: /raw trace"),
+        (&["trace", "unknown"], "用法：/raw trace"),
         (&["help"], "RTK raw controls:"),
         (&["once"], "armed for next tool call only"),
     ] {
@@ -78,7 +78,7 @@ async fn verify_replay_command(home: &Path) {
         .contains("RTK raw mode: OFF"));
     assert!(raw_output(&mut app, &["unknown"])
         .await
-        .contains("Usage: /raw"));
+        .contains("用法：/raw"));
 
     std::fs::create_dir_all(path.parent().unwrap()).expect("create replay log directory");
     std::fs::write(

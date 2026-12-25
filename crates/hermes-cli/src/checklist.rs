@@ -395,7 +395,7 @@ fn numbered_fallback(
     let mut chosen = initial_selected.clone();
 
     println!("\n  \x1b[33m{}\x1b[0m", title);
-    println!("  \x1b[2mToggle by number, Enter to confirm.\x1b[0m\n");
+    println!("  \x1b[2m按编号切换，Enter 确认。\x1b[0m\n");
 
     loop {
         for (i, label) in items.iter().enumerate() {
@@ -416,7 +416,7 @@ fn numbered_fallback(
         }
 
         println!();
-        print!("  \x1b[2mToggle # (or Enter to confirm): \x1b[0m");
+        print!("  \x1b[2m切换编号（或 Enter 确认）：\x1b[0m");
         io::stdout().flush().ok();
 
         let mut input = String::new();
@@ -543,7 +543,7 @@ fn numbered_select_fallback(title: &str, items: &[String], initial_index: usize)
     }
     println!();
     print!(
-        "  \x1b[2mChoose # [{}] (Enter keeps default): \x1b[0m",
+        "  \x1b[2m选择编号 [{}]（Enter 保持默认）：\x1b[0m",
         initial_index + 1
     );
     io::stdout().flush().ok();

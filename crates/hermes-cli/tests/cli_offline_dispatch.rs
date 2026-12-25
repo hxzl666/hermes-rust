@@ -673,7 +673,7 @@ async fn offline_dump_exports_the_selected_snapshot_and_reports_output_errors() 
         .expect("session dump timed out")
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stdout).starts_with("Wrote dump to "));
+    assert!(String::from_utf8_lossy(&output.stdout).starts_with("已将转储写入 "));
     let contents = fs::read(&saved).unwrap();
     let export: Value = serde_json::from_slice(&contents).unwrap();
     assert_eq!(export["session_id"], "fixture-session");
@@ -685,9 +685,9 @@ async fn offline_dump_exports_the_selected_snapshot_and_reports_output_errors() 
     for (target, diagnostic) in [
         (
             saved.join("blocked.json"),
-            "Failed to create dump output directory",
+            "创建转储输出目录",
         ),
-        (sandbox.path().join("exports"), "Failed to write dump"),
+        (sandbox.path().join("exports"), "写入转储失败"),
     ] {
         let mut command = isolated_hermes(sandbox.path());
         command.args(["dump", "fixture"]).arg(target);
@@ -726,7 +726,7 @@ async fn offline_systems_replay_reports_damaged_traces_and_exports_json() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("Replay trace logs: 1 file(s)"), "{text}");
+    assert!(text.contains("回放轨迹日志：1 个文件"), "{text}");
     assert!(
         text.lines()
             .any(|line| { line.contains("damaged.jsonl entries=2 parse_errors=1 chain_breaks=1") }),
@@ -912,7 +912,7 @@ async fn offline_hermes_export_import_publishes_only_valid_history() {
     let accepted = import_history(sandbox.path(), &source, &profile).await;
     assert!(accepted.status.success(), "{accepted:?}");
     let stdout = String::from_utf8_lossy(&accepted.stdout);
-    assert!(stdout.contains("Imported 2 sessions with 5 active messages"));
+    assert!(stdout.contains("已导入 2 个会话（5 条活跃消息）"));
     assert!(stdout.contains("Excluded 2 inactive or metadata rows"));
     assert!(profile.join("sessions.db").is_file());
     let history = hermes_agent::SessionPersistence::new(&profile)
@@ -998,7 +998,7 @@ async fn offline_hermes_import_validates_recorded_turns_before_publishing() {
     let output = import_history(sandbox.path(), &source, &profile).await;
     assert!(output.status.success(), "{output:?}");
     let summary = String::from_utf8_lossy(&output.stdout);
-    assert!(summary.contains("Imported 1 sessions with 3 active messages"));
+    assert!(summary.contains("已导入 1 个会话（3 条活跃消息）"));
     assert!(summary.contains("Excluded 1 inactive or metadata rows"));
     let history = hermes_agent::SessionPersistence::new(&profile)
         .load_session("recorded")
@@ -1055,7 +1055,7 @@ async fn offline_up_explains_linux_service_fallback_and_dry_run() {
             &["up"][..],
             [
                 "use `reformed gateway start` for foreground runtime",
-                "Use `reformed logs --follow` for runtime logs.",
+                "用 `reformed logs --follow` 查看运行时日志。",
             ],
         ),
     ] {
@@ -1069,7 +1069,7 @@ async fn offline_up_explains_linux_service_fallback_and_dry_run() {
         .unwrap();
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("Reformed Agent up"), "{stdout}");
+        assert!(stdout.contains("Reformed Agent 已启动"), "{stdout}");
         for line in expected {
             assert!(stdout.contains(line), "{stdout}");
         }
@@ -1245,11 +1245,11 @@ async fn offline_status_reports_route_health_and_local_state() {
     let summary = status().await;
     for expected in [
         "Model:   openai:gpt-4o-mini",
-        "Platforms: api_server",
-        "Tool policy: mode=audit preset=strict",
-        "Route health: overall=healthy entries=2 avg_score=0.850",
-        "Saved sessions: 1",
-        "Profiles: sample",
+        "平台：api_server",
+        "工具策略：mode=audit preset=strict",
+        "路由健康：overall=healthy entries=2 avg_score=0.850",
+        "已保存会话：1",
+        "配置档：sample",
     ] {
         assert!(
             summary.lines().any(|line| line.starts_with(expected)),
@@ -1392,15 +1392,15 @@ async fn offline_tool_toggles_persist_without_duplicate_config_entries() {
     let config_path = root.path().join("hermes/config.yaml");
     for (args, expected) in [
         (&["tools", "list", "--summary"][..], "enabled: (none)"),
-        (&["tools", "disable", "todo"], "Disabled tool 'todo'"),
-        (&["tools", "disable", "todo"], "Disabled tool 'todo'"),
+        (&["tools", "disable", "todo"], "已为平台 'todo'"),
+        (&["tools", "disable", "todo"], "已为平台 'todo'"),
         (&["tools", "list"], "todo [disabled]"),
         (
             &["tools", "list", "--platform", "telegram", "--summary"],
-            "Tool summary (platform=telegram)",
+            "工具摘要（platform=telegram)",
         ),
-        (&["tools", "enable", "todo"], "Enabled tool 'todo'"),
-        (&["tools", "enable", "todo"], "Enabled tool 'todo'"),
+        (&["tools", "enable", "todo"], "已为平台 'todo'"),
+        (&["tools", "enable", "todo"], "已为平台 'todo'"),
         (&["tools", "list"], "todo [enabled]"),
     ] {
         let output = tokio::time::timeout(
@@ -1758,7 +1758,7 @@ async fn offline_update_names_the_repository_it_checked() {
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("Update check HTTP error for fork-owner/fork:"),
+        stderr.contains("检查更新时 HTTP 错误（ fork-owner/fork:"),
         "{stderr}"
     );
 }

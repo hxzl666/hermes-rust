@@ -271,7 +271,7 @@ fn e2e_cli_model_switch_warns_on_stale_auxiliary_provider() {
     let out = switch.assert().success().get_output().stdout.clone();
     let text = std::str::from_utf8(&out).expect("utf8");
     assert!(
-        text.contains("Model switched to: openrouter:anthropic/claude-opus-4.8"),
+        text.contains("模型已切换为：openrouter:anthropic/claude-opus-4.8"),
         "expected model switch output, got: {text:?}"
     );
     assert!(
@@ -487,7 +487,7 @@ fn e2e_cli_agent_card_serves_one_request_and_exits() {
     let (send_address, receive_address) = mpsc::channel();
     let reader = thread::spawn(move || {
         let address = stdout.lines().map_while(Result::ok).find_map(|line| {
-            let url = line.strip_prefix("Agent card server listening on http://")?;
+            let url = line.strip_prefix("智能体卡片服务器监听于 http://")?;
             let (address, path) = url.split_once('/')?;
             (path == ".well-known/agent.json").then(|| address.parse::<SocketAddr>())
         });
@@ -1303,7 +1303,7 @@ fn e2e_cli_run_limit_flags_refuse_a_run_without_a_query() {
         let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
         assert!(
             stderr.contains(
-                "Error: --max-turns and --max-cost apply only to query runs (`-z`, `chat --query` or `chat --query-file`)."
+                "错误：--max-turns 与 --max-cost 仅适用于查询运行（`-z`、`chat --query` 或 `chat --query-file`）."
             ),
             "{args:?}: {stderr}"
         );
@@ -1331,7 +1331,7 @@ fn e2e_cli_run_limit_flags_refuse_a_slash_command() {
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         assert!(
             stderr.contains(
-                "Error: --max-turns and --max-cost do not apply to a slash command, which runs in the app runtime."
+                "错误：--max-turns 与 --max-cost 不适用于斜杠命令（它在应用运行时中运行）."
             ),
             "{args:?}: {stderr}"
         );

@@ -228,7 +228,7 @@ async fn model_failover_keeps_priority_order_and_clears_legacy_state() {
     assert_eq!(app.current_model, current_model);
 
     for (args, expected) in [
-        (&["failover", "set"][..], "Usage: /model failover set"),
+        (&["failover", "set"][..], "用法：/model failover set"),
         (
             &["failover", "set", "  ,  "][..],
             "Failover chain cannot be empty",
@@ -242,7 +242,7 @@ async fn model_failover_keeps_priority_order_and_clears_legacy_state() {
     }
     let usage = command_output(&mut app, "/model", &["failover", "unknown"]).await;
     assert!(
-        usage.contains("Usage: /model failover [status|set"),
+        usage.contains("用法：/model failover [status|set"),
         "{usage}"
     );
     let clear = command_output(&mut app, "/model", &["failover", "reset"]).await;
@@ -427,7 +427,7 @@ async fn model_backend_lists_profiles_and_applies_only_the_requested_local_prese
             &["backend", "list", "fixture-unknown"][..],
             "No backend profile presets found",
         ),
-        (&["backend", "show"][..], "Usage: /model backend show"),
+        (&["backend", "show"][..], "用法：/model backend show"),
         (
             &["backend", "show", "vllm", "unknown"][..],
             "No backend profile found",
@@ -436,12 +436,12 @@ async fn model_backend_lists_profiles_and_applies_only_the_requested_local_prese
             &["backend", "show", "vllm"][..],
             "VLLM_GPU_MEMORY_UTILIZATION=0.88",
         ),
-        (&["backend", "apply"][..], "Usage: /model backend apply"),
+        (&["backend", "apply"][..], "用法：/model backend apply"),
         (
             &["backend", "apply", "vllm", "unknown"][..],
             "No backend profile found",
         ),
-        (&["backend", "unknown"][..], "Usage: /model backend [list"),
+        (&["backend", "unknown"][..], "用法：/model backend [list"),
     ] {
         let output = command_output(&mut app, "/model", args).await;
         assert!(output.contains(expected), "{args:?}: {output}");

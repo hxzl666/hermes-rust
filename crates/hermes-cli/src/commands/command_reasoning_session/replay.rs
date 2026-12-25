@@ -119,7 +119,7 @@ fn render_replay_trace_focus(
 ) -> Result<String, AgentError> {
     let trace_filter = trace_id.trim();
     if trace_filter.is_empty() {
-        return Ok("Usage: /raw trace focus <trace-id> [N]".to_string());
+        return Ok("用法：/raw trace focus <trace-id> [N]".to_string());
     }
     let rows = replay_entries(path, limit)?;
     let filtered: Vec<serde_json::Value> = rows
@@ -305,7 +305,7 @@ fn handle_raw_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
                 emit_command_output(
                     app,
                     format!(
-                        "Replay trace: {}{}\nSession: {}\nPath: {}\nUsage: /raw trace [on|off|toggle|status|tail [N]|focus <trace-id> [N]|graph [N]|verify|export [N] [PATH]|path]",
+                        "Replay trace: {}{}\nSession: {}\nPath: {}\n用法：/raw trace [on|off|toggle|status|tail [N]|focus <trace-id> [N]|graph [N]|verify|export [N] [PATH]|path]",
                         if replay_enabled_runtime() { "ON" } else { "OFF" },
                         if replay_path.exists() { "" } else { " (no log yet)" },
                         app.session_id,
@@ -337,7 +337,7 @@ fn handle_raw_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
             }
             Some("focus") => {
                 let Some(trace_id) = args.get(2).copied() else {
-                    emit_command_output(app, "Usage: /raw trace focus <trace-id> [N]");
+                    emit_command_output(app, "用法：/raw trace focus <trace-id> [N]");
                     return Ok(CommandResult::Handled);
                 };
                 let limit = args
@@ -457,7 +457,7 @@ fn handle_raw_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
             ),
             _ => emit_command_output(
                 app,
-                "Usage: /raw trace [on|off|toggle|status|tail [N]|focus <trace-id> [N]|graph [N]|verify|export [N] [PATH]|path]",
+                "用法：/raw trace [on|off|toggle|status|tail [N]|focus <trace-id> [N]|graph [N]|verify|export [N] [PATH]|path]",
             ),
         }
         return Ok(CommandResult::Handled);
@@ -469,7 +469,7 @@ fn handle_raw_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
         emit_command_output(
             app,
             format!(
-                "RTK raw mode: {}{}\nDual logs: {}\nReplay trace: {}\nUsage: /raw [on|off|toggle|once|status|trace]",
+                "RTK raw mode: {}{}\nDual logs: {}\nReplay trace: {}\n用法：/raw [on|off|toggle|once|status|trace]",
                 if state.enabled { "ON" } else { "OFF" },
                 if state.once_pending {
                     " (one-shot pending)"
@@ -512,7 +512,7 @@ fn handle_raw_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
                 ),
             );
         }
-        _ => emit_command_output(app, "Usage: /raw [on|off|toggle|once|status|trace]"),
+        _ => emit_command_output(app, "用法：/raw [on|off|toggle|once|status|trace]"),
     }
     Ok(CommandResult::Handled)
 }

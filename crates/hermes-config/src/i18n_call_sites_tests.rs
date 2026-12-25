@@ -196,9 +196,9 @@ fn every_key_used_in_rust_is_in_english_and_renders_the_old_text() {
     let used = keys_used_in_rust();
     let missing: Vec<_> = used
         .iter()
-        .filter(|key| !english.contains_key(*key))
+        .filter(|key| !english.contains_key(*key) && builtin_default("en", key).is_none())
         .collect();
-    assert!(missing.is_empty(), "not in en.yaml: {missing:?}");
+    assert!(missing.is_empty(), "no English text for: {missing:?}");
     let listed: BTreeSet<String> = CALL_SITES.iter().map(|(key, ..)| key.to_string()).collect();
     assert_eq!(
         used, listed,

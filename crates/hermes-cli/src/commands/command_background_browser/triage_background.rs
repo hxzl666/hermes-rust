@@ -457,14 +457,14 @@ fn handle_subconscious_command(app: &mut App, args: &[&str]) -> Result<CommandRe
                 }
             }
             out.push_str(
-                "\nUsage: /subconscious add <prompt> | approve <id> | reject <id> | run [n] [--dry-run] [profile=<strict|balanced|dev>] | profile [status|list|strict|balanced|dev|clear] | clear",
+                "\n用法：/subconscious add <prompt> | approve <id> | reject <id> | run [n] [--dry-run] [profile=<strict|balanced|dev>] | profile [status|list|strict|balanced|dev|clear] | clear",
             );
             emit_command_output(app, out.trim_end());
         }
         "add" => {
             let prompt = args.get(1..).unwrap_or(&[]).join(" ").trim().to_string();
             if prompt.is_empty() {
-                emit_command_output(app, "Usage: /subconscious add <prompt>");
+                emit_command_output(app, "用法：/subconscious add <prompt>");
                 return Ok(CommandResult::Handled);
             }
             let (risk, requires_approval) = risk_for_prompt(&prompt);
@@ -515,7 +515,7 @@ fn handle_subconscious_command(app: &mut App, args: &[&str]) -> Result<CommandRe
         }
         "approve" | "reject" => {
             let Some(task_id) = args.get(1).copied() else {
-                emit_command_output(app, format!("Usage: /subconscious {} <id>", action));
+                emit_command_output(app, format!("用法：/subconscious {} <id>", action));
                 return Ok(CommandResult::Handled);
             };
             let mut state = load_subconscious_state();
@@ -641,7 +641,7 @@ fn handle_subconscious_command(app: &mut App, args: &[&str]) -> Result<CommandRe
                     let Some(next) = SubconsciousProfile::parse(other) else {
                         emit_command_output(
                             app,
-                            "Usage: /subconscious profile [status|list|strict|balanced|dev|clear]",
+                            "用法：/subconscious profile [status|list|strict|balanced|dev|clear]",
                         );
                         return Ok(CommandResult::Handled);
                     };
@@ -661,7 +661,7 @@ fn handle_subconscious_command(app: &mut App, args: &[&str]) -> Result<CommandRe
         }
         _ => emit_command_output(
             app,
-            "Usage: /subconscious [status|add <prompt>|approve <id>|reject <id>|run [n] [--dry-run] [profile=<strict|balanced|dev>]|profile [status|list|strict|balanced|dev|clear]|clear]",
+            "用法：/subconscious [status|add <prompt>|approve <id>|reject <id>|run [n] [--dry-run] [profile=<strict|balanced|dev>]|profile [status|list|strict|balanced|dev|clear]|clear]",
         ),
     }
     Ok(CommandResult::Handled)
@@ -681,7 +681,7 @@ fn handle_trigger_triage_command(
             emit_command_output(
                 app,
                 format!(
-                    "Trigger triage mode: {}\n{}\nUsage: /triage eval <source> <payload> | /triage queue <source> <payload> | /triage feedback <source> <outcome> <payload>",
+                    "Trigger triage mode: {}\n{}\n用法：/triage eval <source> <payload> | /triage queue <source> <payload> | /triage feedback <source> <outcome> <payload>",
                     trigger_triage_mode(),
                     render_trigger_triage_learning_status().trim_end()
                 ),
@@ -703,14 +703,14 @@ fn handle_trigger_triage_command(
             let Some(source) = args.get(1).copied() else {
                 emit_command_output(
                     app,
-                    "Usage: /triage feedback <source> <outcome> <payload>",
+                    "用法：/triage feedback <source> <outcome> <payload>",
                 );
                 return Ok(CommandResult::Handled);
             };
             let Some(outcome) = args.get(2).copied() else {
                 emit_command_output(
                     app,
-                    "Usage: /triage feedback <source> <outcome> <payload>",
+                    "用法：/triage feedback <source> <outcome> <payload>",
                 );
                 return Ok(CommandResult::Handled);
             };
@@ -718,7 +718,7 @@ fn handle_trigger_triage_command(
             if payload.is_empty() {
                 emit_command_output(
                     app,
-                    "Usage: /triage feedback <source> <outcome> <payload>",
+                    "用法：/triage feedback <source> <outcome> <payload>",
                 );
                 return Ok(CommandResult::Handled);
             }
@@ -737,7 +737,7 @@ fn handle_trigger_triage_command(
             let Some(source) = args.get(1).copied() else {
                 emit_command_output(
                     app,
-                    "Usage: /triage eval <source> <payload>\nUsage: /triage queue <source> <payload>",
+                    "用法：/triage eval <source> <payload>\n用法：/triage queue <source> <payload>",
                 );
                 return Ok(CommandResult::Handled);
             };
@@ -801,7 +801,7 @@ fn handle_trigger_triage_command(
         }
         _ => emit_command_output(
             app,
-            "Usage: /triage [status|list|eval <source> <payload>|queue <source> <payload>|feedback <source> <outcome> <payload>]",
+            "用法：/triage [status|list|eval <source> <payload>|queue <source> <payload>|feedback <source> <outcome> <payload>]",
         ),
     }
     Ok(CommandResult::Handled)
@@ -986,7 +986,7 @@ fn handle_background_command(app: &mut App, args: &[&str]) -> Result<CommandResu
     if args.is_empty() {
         emit_command_output(
             app,
-            "Usage: /background <message>\n\
+            "用法：/background <message>\n\
              - /background status|list\n\
              - /background tail <job-id> [N]\n\
              - /background stop <job-id>\n\
@@ -1019,7 +1019,7 @@ fn handle_background_command(app: &mut App, args: &[&str]) -> Result<CommandResu
         let Some(id_or_prefix) = requested_id else {
             emit_command_output(
                 app,
-                "Usage: /background tail <job-id> [N]\nNo jobs available yet.",
+                "用法：/background tail <job-id> [N]\nNo jobs available yet.",
             );
             return Ok(CommandResult::Handled);
         };
@@ -1073,7 +1073,7 @@ fn handle_background_command(app: &mut App, args: &[&str]) -> Result<CommandResu
         let Some(id_or_prefix) = requested_id else {
             emit_command_output(
                 app,
-                "Usage: /background stop <job-id>\nNo running/queued jobs found.",
+                "用法：/background stop <job-id>\nNo running/queued jobs found.",
             );
             return Ok(CommandResult::Handled);
         };
@@ -1082,12 +1082,12 @@ fn handle_background_command(app: &mut App, args: &[&str]) -> Result<CommandResu
     }
     if sub == "event" {
         let Some(source) = args.get(1).copied() else {
-            emit_command_output(app, "Usage: /background event <source> <payload>");
+            emit_command_output(app, "用法：/background event <source> <payload>");
             return Ok(CommandResult::Handled);
         };
         let payload = args.get(2..).unwrap_or(&[]).join(" ");
         if payload.trim().is_empty() {
-            emit_command_output(app, "Usage: /background event <source> <payload>");
+            emit_command_output(app, "用法：/background event <source> <payload>");
             return Ok(CommandResult::Handled);
         }
         let triage_args = vec!["queue", source];

@@ -719,7 +719,7 @@ pub async fn handle_cli_skills(
         "reset" => {
             let skill_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing skill name. Usage: hermes skills reset <name>".into(),
+                    "缺少技能名称。 用法：hermes skills reset <name>".into(),
                 )
             })?;
             let target = skills_dir.join(&skill_name);
@@ -745,7 +745,7 @@ pub async fn handle_cli_skills(
         "subscribe" => {
             let source = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing source. Usage: hermes skills subscribe <name-or-url>".into(),
+                    "缺少来源。 用法：hermes skills subscribe <name-or-url>".into(),
                 )
             })?;
             tokio::fs::create_dir_all(&skills_dir)
@@ -812,7 +812,7 @@ pub async fn handle_cli_skills(
         "uninstall" => {
             let skill_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing skill name. Usage: hermes skills uninstall <name>".into(),
+                    "缺少技能名称。 用法：hermes skills uninstall <name>".into(),
                 )
             })?;
             let target = skills_dir.join(&skill_name);

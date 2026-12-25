@@ -176,7 +176,7 @@ mod unix {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stdout.contains(&format!("Stopped existing gateway process {pid}.")),
+            stdout.contains(&format!("已停止现有网关进程 {pid}.")),
             "{stdout}"
         );
         assert!(
@@ -468,8 +468,8 @@ mod unix {
                 .success();
             let output = assertion.get_output();
             let stdout = String::from_utf8_lossy(&output.stdout);
-            assert!(stdout.contains("Configuring telegram"), "{stdout}");
-            assert!(stdout.contains("Gateway setup complete."), "{stdout}");
+            assert!(stdout.contains("正在配置 telegram"), "{stdout}");
+            assert!(stdout.contains("网关设置完成。"), "{stdout}");
             assert!(!stdout.contains("fixture-telegram-token"));
             assert!(!String::from_utf8_lossy(&output.stderr).contains("fixture-telegram-token"));
             let config: hermes_config::GatewayConfig =
@@ -532,7 +532,7 @@ mod unix {
                 let output = assertion.get_output();
                 let stdout = String::from_utf8_lossy(&output.stdout);
                 assert!(stdout.contains("fixture QR service down"), "{stdout}");
-                assert!(stdout.contains("Gateway setup complete."), "{stdout}");
+                assert!(stdout.contains("网关设置完成。"), "{stdout}");
                 assert!(!stdout.contains("fixture-weixin-token"));
                 assert!(!String::from_utf8_lossy(&output.stderr).contains("fixture-weixin-token"));
                 let config: hermes_config::GatewayConfig =
@@ -646,7 +646,7 @@ mod unix {
                 .assert()
                 .success();
             let stdout = String::from_utf8_lossy(&result.get_output().stdout);
-            assert!(stdout.contains("Gateway setup complete."), "{stdout}");
+            assert!(stdout.contains("网关设置完成。"), "{stdout}");
             let parsed: hermes_config::GatewayConfig =
                 serde_yaml::from_str(&fs::read_to_string(&config).unwrap())
                     .expect("callback configuration has a single token field");

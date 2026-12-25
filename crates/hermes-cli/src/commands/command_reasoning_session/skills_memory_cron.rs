@@ -513,7 +513,7 @@ fn handle_memory_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
             );
         }
         _ => {
-            emit_command_output(app, "Usage: /memory [status|pending]");
+            emit_command_output(app, "用法：/memory [status|pending]");
         }
     }
     Ok(CommandResult::Handled)
@@ -678,7 +678,7 @@ fn render_pending_suggestions(pending: &[hermes_cron::SuggestionRecord]) -> Stri
 }
 
 fn render_suggestions_usage() -> &'static str {
-    "Usage:\n  /suggestions              list pending\n  /suggestions accept N     schedule suggestion N\n  /suggestions dismiss N    dismiss suggestion N\n  /suggestions catalog      add curated starter automations\n  /suggestions clear        housekeeping"
+    "用法：\n  /suggestions              list pending\n  /suggestions accept N     schedule suggestion N\n  /suggestions dismiss N    dismiss suggestion N\n  /suggestions catalog      add curated starter automations\n  /suggestions clear        housekeeping"
 }
 
 fn cron_job_from_suggestion_spec(spec: &SuggestionJobSpec) -> Result<CronJob, String> {
@@ -722,7 +722,7 @@ async fn handle_suggestions_command(
         }
         "accept" | "add" | "schedule" => {
             if rest.trim().is_empty() {
-                emit_command_output(app, "Usage: /suggestions accept <number|id>");
+                emit_command_output(app, "用法：/suggestions accept <number|id>");
                 return Ok(CommandResult::Handled);
             }
             let Some(suggestion) = store.get_pending(&rest).map_err(suggestion_error)? else {
@@ -767,7 +767,7 @@ async fn handle_suggestions_command(
         }
         "dismiss" | "no" | "reject" => {
             if rest.trim().is_empty() {
-                emit_command_output(app, "Usage: /suggestions dismiss <number|id>");
+                emit_command_output(app, "用法：/suggestions dismiss <number|id>");
                 return Ok(CommandResult::Handled);
             }
             let dismissed = store.dismiss_suggestion(&rest).map_err(suggestion_error)?;
@@ -968,7 +968,7 @@ fn handle_agents_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
     }
 
     if matches!(sub.as_deref(), Some(other) if other != "status" && other != "list") {
-        emit_command_output(app, "Usage: /agents [status|pause|resume|doctor]");
+        emit_command_output(app, "用法：/agents [status|pause|resume|doctor]");
         return Ok(CommandResult::Handled);
     }
 

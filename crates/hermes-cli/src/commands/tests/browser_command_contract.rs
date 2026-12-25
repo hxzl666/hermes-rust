@@ -71,7 +71,7 @@ async fn browser_command_reports_the_configured_loopback_endpoint_and_probe_fail
     );
     assert!(std::env::var_os("CHROME_CDP_URL").is_none());
     let help = command_output(&mut app, "/browser", &["unknown"]).await;
-    assert!(help.contains("Usage: /browser"), "{help}");
+    assert!(help.contains("用法：/browser"), "{help}");
 }
 
 #[cfg(unix)]

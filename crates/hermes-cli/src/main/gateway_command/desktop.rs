@@ -107,14 +107,14 @@ fn claim_desktop_runtime(
     #[cfg(unix)]
     if !hermes_desktop_gateway::local::control_socket_fits(home) {
         eprintln!(
-            "Desktop local mode is off: the control socket path under {} is too long for a Unix socket.",
+            "桌面本地模式已关闭：{} 下的控制 socket 路径对 Unix socket 来说太长。",
             home.display()
         );
         return Ok(None);
     }
     #[cfg(windows)]
     if let Some(e) = no_control_pipe(home) {
-        eprintln!("Desktop local mode is off: {e}.");
+        eprintln!("桌面本地模式已关闭：{e}。");
         return Ok(None);
     }
     let claim = hermes_desktop_gateway::local::claim(home)
@@ -122,7 +122,7 @@ fn claim_desktop_runtime(
     #[cfg(unix)]
     if claim.is_none() {
         eprintln!(
-            "Desktop local mode is off: {}/gateway.lock cannot be used safely.",
+            "桌面本地模式已关闭：{}/gateway.lock 无法安全使用。",
             home.display()
         );
     }
@@ -146,7 +146,7 @@ fn no_control_pipe(home: &Path) -> Option<std::io::Error> {
 fn unattachable(home: &Path, action: &str) -> bool {
     no_control_pipe(home)
         .inspect(|e| {
-            println!("Gateway {action}: no desktop-attachable gateway for this profile ({e}).")
+            println!("网关 {action}：此配置档没有可供桌面连接的网关（{e}）。")
         })
         .is_some()
 }
@@ -157,8 +157,8 @@ fn windows_gateway_status(home: &Path) -> Result<(), AgentError> {
         return Ok(());
     }
     match hermes_desktop_gateway::local::running_pid(home)? {
-        Some(pid) => println!("Gateway status: running (PID {pid})"),
-        None => println!("Gateway status: not running"),
+        Some(pid) => println!("网关状态：运行中（PID {pid}）"),
+        None => println!("网关状态：未运行"),
     }
     Ok(())
 }
@@ -169,8 +169,8 @@ async fn stop_windows_gateway(home: &Path) -> Result<(), AgentError> {
         return Ok(());
     }
     match hermes_desktop_gateway::local::request_shutdown(home).await? {
-        Some(pid) => println!("Stopped gateway PID {pid}."),
-        None => println!("Gateway stop: no running gateway for this profile."),
+        Some(pid) => println!("已停止网关 PID {pid}。"),
+        None => println!("网关停止：此配置档没有正在运行的网关。"),
     }
     Ok(())
 }

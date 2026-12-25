@@ -339,7 +339,7 @@ fn parse_selection_indices_variants() {
 fn external_plugin_subcommand_empty_errors() {
     let res = futures::executor::block_on(handle_cli_external_plugin_subcommand(Vec::new()));
     assert!(
-        matches!(&res, Err(AgentError::Config(msg)) if msg.starts_with("Unknown command.")),
+        matches!(&res, Err(AgentError::Config(msg)) if msg.starts_with("未知命令。")),
         "unexpected: {res:?}"
     );
 }
@@ -354,7 +354,7 @@ fn external_plugin_subcommand_named_errors() {
         matches!(
             &res,
             Err(AgentError::Config(msg))
-                if msg.contains("Unknown command 'frobnicate'") && msg.contains("Rust-only runtime")
+                if msg.contains("未知命令 'frobnicate'") && msg.contains("纯 Rust 运行时")
         ),
         "unexpected: {res:?}"
     );

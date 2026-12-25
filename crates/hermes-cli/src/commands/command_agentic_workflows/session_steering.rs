@@ -6,7 +6,7 @@ fn handle_interactive_question_command(
         emit_command_output(
             app,
             "Interactive question picker:\n\
-             Usage: `/ask <question> | <option 1> | <option 2> [| <option 3> ...]`\n\
+             用法：`/ask <question> | <option 1> | <option 2> [| <option 3> ...]`\n\
              Example: `/ask Proceed with deploy? | yes (recommended)::deploy now | no::pause and inspect logs`\n\
              In TUI mode this opens a native selection UI.\n\
              In non-TUI mode, provide your answer inline as normal text.",
@@ -158,7 +158,7 @@ fn render_subgoal_checklist(checklist: &SubgoalChecklist) -> String {
         }
     }
     out.push_str(
-        "\nUsage: /subgoal <text> | /subgoal complete <n> | /subgoal impossible <n> | /subgoal undo <n> | /subgoal remove <n> | /subgoal clear",
+        "\n用法：/subgoal <text> | /subgoal complete <n> | /subgoal impossible <n> | /subgoal undo <n> | /subgoal remove <n> | /subgoal clear",
     );
     out.trim_end().to_string()
 }
@@ -292,7 +292,7 @@ fn handle_rollback_command(app: &mut App, args: &[&str]) -> Result<CommandResult
 
     if sub.eq_ignore_ascii_case("load") {
         let Some(name) = args.get(1).copied() else {
-            emit_command_output(app, "Usage: /rollback load <snapshot-name>");
+            emit_command_output(app, "用法：/rollback load <snapshot-name>");
             return Ok(CommandResult::Handled);
         };
         return handle_load_command(app, &[name]);
@@ -309,7 +309,7 @@ fn handle_timetravel_command(app: &mut App, args: &[&str]) -> Result<CommandResu
         "help" => {
             emit_command_output(
                 app,
-                "Usage: /timetravel [list|latest|goto <snapshot>|undo [n]|branch [label]]\n\
+                "用法：/timetravel [list|latest|goto <snapshot>|undo [n]|branch [label]]\n\
                  - list: show snapshot checkpoints\n\
                  - latest: jump to latest snapshot\n\
                  - goto <snapshot>: jump to named snapshot\n\
@@ -322,7 +322,7 @@ fn handle_timetravel_command(app: &mut App, args: &[&str]) -> Result<CommandResu
         "latest" => handle_rollback_command(app, &["latest"]),
         "goto" | "jump" => {
             let Some(name) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /timetravel goto <snapshot-name>");
+                emit_command_output(app, "用法：/timetravel goto <snapshot-name>");
                 return Ok(CommandResult::Handled);
             };
             handle_load_command(app, &[name])
@@ -353,7 +353,7 @@ fn handle_queue_command(app: &mut App, args: &[&str]) -> Result<CommandResult, A
     if args.is_empty() {
         emit_command_output(
             app,
-            "Usage: /queue <prompt>\nUse `/queue status` to inspect queued/running background jobs.",
+            "用法：/queue <prompt>\nUse `/queue status` to inspect queued/running background jobs.",
         );
         return Ok(CommandResult::Handled);
     }
@@ -398,13 +398,13 @@ fn handle_btw_command(app: &mut App, args: &[&str]) -> Result<CommandResult, Age
     if args.is_empty() {
         emit_command_output(
             app,
-            "Usage: /btw <side-question>\nRuns an ephemeral side-question as a background task.",
+            "用法：/btw <side-question>\nRuns an ephemeral side-question as a background task.",
         );
         return Ok(CommandResult::Handled);
     }
     let question = args.join(" ").trim().to_string();
     if question.is_empty() {
-        emit_command_output(app, "Usage: /btw <side-question>");
+        emit_command_output(app, "用法：/btw <side-question>");
         return Ok(CommandResult::Handled);
     }
     let task = format!(
@@ -437,7 +437,7 @@ fn handle_handoff_command(app: &mut App, args: &[&str]) -> Result<CommandResult,
         emit_command_output(
             app,
             format!(
-                "Usage: /handoff <platform>\nConfigured platforms: {}\nThis queues a handoff request under ~/.reformed-agent/handoff_requests for gateway pickup.",
+                "用法：/handoff <platform>\nConfigured platforms: {}\nThis queues a handoff request under ~/.reformed-agent/handoff_requests for gateway pickup.",
                 configured_text
             ),
         );
@@ -569,7 +569,7 @@ fn handle_subgoal_command(app: &mut App, args: &[&str]) -> Result<CommandResult,
         "complete" | "done" | "impossible" | "undo" | "remove"
     ) {
         let Some(raw_idx) = args.get(1) else {
-            emit_command_output(app, format!("Usage: /subgoal {} <n>", action));
+            emit_command_output(app, format!("用法：/subgoal {} <n>", action));
             return Ok(CommandResult::Handled);
         };
         let Ok(idx_one_based) = raw_idx.trim().parse::<usize>() else {
@@ -635,7 +635,7 @@ fn handle_subgoal_command(app: &mut App, args: &[&str]) -> Result<CommandResult,
 
     let text = args.join(" ").trim().to_string();
     if text.is_empty() {
-        emit_command_output(app, "Usage: /subgoal <text>");
+        emit_command_output(app, "用法：/subgoal <text>");
         return Ok(CommandResult::Handled);
     }
     let now = hermes_core::time::now_rfc3339();
@@ -750,7 +750,7 @@ fn handle_branch_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
         "help" => {
             emit_command_output(
                 app,
-                "Usage: /branch [label]\n\
+                "用法：/branch [label]\n\
                        /branch list\n\
                        /branch diff <left> [right]\n\
                        /branch merge <source> [target]\n\
@@ -798,7 +798,7 @@ fn handle_branch_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
         }
         "diff" => {
             let Some(left_name) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /branch diff <left> [right]");
+                emit_command_output(app, "用法：/branch diff <left> [right]");
                 return Ok(CommandResult::Handled);
             };
             let right_name = args.get(2).copied().unwrap_or("latest");
@@ -857,7 +857,7 @@ fn handle_branch_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
         }
         "merge" => {
             let Some(source_name) = args.get(1).copied() else {
-                emit_command_output(app, "Usage: /branch merge <source> [target]");
+                emit_command_output(app, "用法：/branch merge <source> [target]");
                 return Ok(CommandResult::Handled);
             };
             let source_entry = match resolve_saved_session_entry(&entries, source_name) {

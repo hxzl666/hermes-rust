@@ -111,7 +111,7 @@ async fn compat_commands_and_session_insights_report_to_stdout() {
             assert_eq!(
                 &output[1..5],
                 &[
-                    "Usage: /title <name>",
+                    "用法：/title <name>",
                     "Session title marker set to: coverage session",
                     "Use `/branch` (native) for list/diff/merge/save controls.",
                     "Compatibility command acknowledged.",
@@ -179,11 +179,11 @@ async fn platform_lists_are_sorted_and_do_not_show_credential_values() {
                 &[
                     "No explicit gateway platform adapters configured (running in local CLI mode).",
                     "Configured gateway platforms:\n  - alpha\n  - zeta",
-                    "Usage: /platform pause <name>",
+                    "用法：/platform pause <name>",
                     "Unknown platform: beta",
                 ]
             );
-            assert!(output[4].starts_with("Usage: /platform <list|pause|resume> [name]\n"));
+            assert!(output[4].starts_with("用法：/platform <list|pause|resume> [name]\n"));
         },
     ) else {
         return;
@@ -266,7 +266,7 @@ async fn integrations_usage_and_snapshot_error_need_no_network() {
             assert!(output[0].contains("probe: WARN (not-a-url/health error="));
             assert_eq!(
                 output[1],
-                "Usage: /integrations [status|all|auth|providers|gateway|memory|repair|snapshot]"
+                "用法：/integrations [status|all|auth|providers|gateway|memory|repair|snapshot]"
             );
         },
     ) else {

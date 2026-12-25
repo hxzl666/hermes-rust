@@ -35,7 +35,7 @@ fn whitespace_model_is_rejected_as_empty() {
 
     assert!(matches!(
         normalize_provider_model(" \t\n "),
-        Err(AgentError::Config(message)) if message == "Model cannot be empty"
+        Err(AgentError::Config(message)) if message == "模型不能为空"
     ));
 }
 
@@ -47,11 +47,11 @@ fn picker_describes_alibaba_coding_plan_and_azure_foundry() {
 
     assert_eq!(
         provider_picker_description(" ALIBABA-CODING-PLAN "),
-        "Alibaba Coding Plan (coding models via DashScope Coding Plan API)"
+        "Alibaba Coding Plan (通过 DashScope Coding Plan API 的编程模型)"
     );
     assert_eq!(
         provider_picker_description(" Azure-Foundry "),
-        "Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)"
+        "Azure Foundry (OpenAI 风格或 Anthropic 风格端点，你的 Azure AI 部署)"
     );
 }
 
@@ -61,7 +61,7 @@ fn picker_describes_text_generation_webui_consistently_across_aliases() {
         return;
     }
 
-    let expected = "text-generation-webui / oobabooga (local OpenAI-compatible server)";
+    let expected = "text-generation-webui / oobabooga (本地 OpenAI 兼容服务器)";
     assert_eq!(
         provider_picker_description("text-generation-webui"),
         expected

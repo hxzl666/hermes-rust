@@ -698,7 +698,7 @@ async fn telegram_bot_token_from_env_or_prompt() -> Result<String, AgentError> {
     }
     let line = tokio::task::spawn_blocking(|| {
         use std::io::{self, Write};
-        print!("Enter Telegram bot token (from @BotFather): ");
+        print!("输入 Telegram 机器人 token（来自 @BotFather）：");
         let _ = io::stdout().flush();
         let mut buf = String::new();
         io::stdin().read_line(&mut buf).map(|_| buf)
@@ -786,7 +786,7 @@ async fn weixin_token_from_env_or_prompt(account_id: &str) -> Result<String, Age
     }
     let line = tokio::task::spawn_blocking(|| {
         use std::io::{self, Write};
-        print!("Enter Weixin iLink token (WEIXIN_TOKEN): ");
+        print!("输入微信 iLink token（WEIXIN_TOKEN）：");
         let _ = io::stdout().flush();
         let mut buf = String::new();
         io::stdin().read_line(&mut buf).map(|_| buf)
@@ -810,7 +810,7 @@ async fn qqbot_app_id_from_env_or_prompt(existing: Option<&str>) -> Result<Strin
     }
     let line = tokio::task::spawn_blocking(|| {
         use std::io::{self, Write};
-        print!("Enter QQBot app_id (QQ_APP_ID): ");
+        print!("输入 QQBot app_id（QQ_APP_ID）：");
         let _ = io::stdout().flush();
         let mut buf = String::new();
         io::stdin().read_line(&mut buf).map(|_| buf)
@@ -835,7 +835,7 @@ async fn qqbot_client_secret_from_env_or_prompt(
     }
     let line = tokio::task::spawn_blocking(|| {
         use std::io::{self, Write};
-        print!("Enter QQBot client_secret (QQ_CLIENT_SECRET): ");
+        print!("输入 QQBot client_secret（QQ_CLIENT_SECRET）：");
         let _ = io::stdout().flush();
         let mut buf = String::new();
         io::stdin().read_line(&mut buf).map(|_| buf)
@@ -1107,9 +1107,9 @@ async fn qqbot_qr_login_with_client_interval(
         let connect_url = qqbot_connect_url(&task_id);
 
         println!();
-        println!("QQBot QR setup URL:");
+        println!("QQBot 二维码设置 URL：");
         println!("  {}", connect_url);
-        println!("Scan the URL with QQ on your phone.");
+        println!("用手机 QQ 扫描该 URL。");
         render_qr_to_terminal(&connect_url);
         println!();
 
@@ -1141,7 +1141,7 @@ async fn qqbot_qr_login_with_client_interval(
                             )));
                         }
                         println!(
-                            "QQBot QR code expired, refreshing... ({}/{})",
+                            "QQBot 二维码已过期，正在刷新…（{}/{}）",
                             refresh_idx + 1,
                             MAX_REFRESHES
                         );

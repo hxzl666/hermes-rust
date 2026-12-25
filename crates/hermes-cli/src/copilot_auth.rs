@@ -123,11 +123,11 @@ async fn complete_device_flow(
     })?;
     let expires_in = dcr.expires_in.unwrap_or(900);
 
-    println!("\nGitHub device authorization");
+    println!("\nGitHub 设备授权");
     println!("===========================");
-    println!("Open: {}", verification_uri);
-    println!("Enter code: {}", user_code);
-    println!("\nWaiting for authorization (timeout {}s)…", expires_in);
+    println!("打开：{}", verification_uri);
+    println!("输入代码：{}", user_code);
+    println!("\n等待授权中（超时 {}s）…", expires_in);
 
     let poll_interval = Duration::from_secs(dcr.interval.unwrap_or(5).max(5));
     poll_device_token(
@@ -185,11 +185,11 @@ async fn poll_device_token(
         })?;
 
         if let Some(tok) = token_resp.access_token.filter(|s| !s.is_empty()) {
-            println!("\nAuthorization succeeded.");
-            println!("Add to your environment or `$HERMES_HOME/.env`:");
+            println!("\n授权成功。");
+            println!("添加到你的环境或 `$HERMES_HOME/.env`：");
             println!("  GITHUB_COPILOT_TOKEN=<token>");
             println!(
-                "\nScopes granted: {}",
+                "\n已授予范围：{}",
                 token_resp.scope.as_deref().unwrap_or("(unknown)")
             );
             return Ok(tok);

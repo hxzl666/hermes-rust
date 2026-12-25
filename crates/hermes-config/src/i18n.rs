@@ -324,6 +324,55 @@ fn flatten(node: &serde_yaml::Value, prefix: &str, out: &mut HashMap<String, Str
 /// that cannot be filled, or that lacks a placeholder English has, gives way to English, as
 /// the value would otherwise be lost; text no layer can fill is returned unfilled, as
 /// upstream does.
+
+/// Built-in text for keys the bundled catalogues do not carry (upstream files are
+/// empty placeholders here): English is the format contract, Chinese the default
+/// user-facing wording. Overlay catalogues still win over these.
+fn builtin_default(lang: &str, key: &str) -> Option<&'static str> {
+    let zh = matches!(lang, "zh" | "zh-hant");
+    Some(match (zh, key) {
+        (_, "gateway.queue.usage") if zh => "用法：/queue <prompt>",
+        (_, "gateway.queue.usage") => "Usage: /queue <prompt>",
+        (_, "platform.discord.picker.switching") if zh => "正在切换到 `{model}`…",
+        (_, "platform.discord.picker.switching") => "Switching to `{model}`...",
+        (_, "platform.discord.command.thread.failed") if zh => "创建讨论串失败：{error}",
+        (_, "platform.discord.command.thread.failed") => "Failed to create thread: {error}",
+        (_, "gateway.model.err_switch_failed") if zh => {
+            "切换到 {model} 失败（{error}）；仍使用 {current}。"
+        }
+        (_, "gateway.model.err_switch_failed") => {
+            "Model switch to {model} failed ({error}); staying on {current}."
+        }
+        (_, "cli.model.switch_cancelled") if zh => "已取消模型切换。",
+        (_, "cli.model.switch_cancelled") => "Model switch cancelled.",
+        (_, "cli.commands.snapshot.nothing_to_snapshot") if zh => "没有可快照的状态文件。",
+        (_, "cli.commands.snapshot.nothing_to_snapshot") => {
+            "No state files found to snapshot."
+        }
+        (_, "cli.billing.not_logged_in") if zh => "未登录 Nous Portal。",
+        (_, "cli.billing.not_logged_in") => "Not logged into Nous Portal.",
+        (_, "cli.billing.monthly_spend_limit") if zh => "每月支出上限",
+        (_, "cli.billing.monthly_spend_limit") => "Monthly spend limit",
+        (_, "cli.billing.default_ceiling_suffix") if zh => "（默认上限）",
+        (_, "cli.billing.default_ceiling_suffix") => " (default ceiling)",
+        (_, "gateway.diff.no_changes") if zh => "没有变更。",
+        (_, "gateway.diff.no_changes") => "No changes.",
+        (_, "platform.teams.summary.title") if zh => "会议 {meeting_id}",
+        (_, "platform.teams.summary.title") => "Meeting {meeting_id}",
+        (_, "platform.teams.summary.heading") if zh => "摘要",
+        (_, "platform.teams.summary.heading") => "Summary",
+        (_, "platform.teams.summary.empty") if zh => "暂无摘要。",
+        (_, "platform.teams.summary.empty") => "No summary available.",
+        (_, "platform.teams.summary.none_item") if zh => "无",
+        (_, "platform.teams.summary.none_item") => "None",
+        (_, "platform.teams.summary.risks") if zh => "风险",
+        (_, "platform.teams.summary.risks") => "Risks",
+        (_, "cli.tui.secret_prompt") if zh => "输入 {var_name} 的值",
+        (_, "cli.tui.secret_prompt") => "Enter value for {var_name}",
+        _ => return None,
+    })
+}
+
 fn translate(home: &Path, lang: &str, key: &str, args: &[Arg]) -> String {
     let profile = (!crate::user_config_ignored()).then_some(home);
     let overlay_text = |id: &str| profile.and_then(|h| catalog(Some(h), id).get(key).cloned());
@@ -337,9 +386,17 @@ fn translate(home: &Path, lang: &str, key: &str, args: &[Arg]) -> String {
         if let Some(text) = own.as_ref().or(english.as_ref()) {
             return text.clone();
         }
+        if let Some(text) = builtin_default(lang, key) {
+            return text.to_string();
+        }
     }
     let bundled = catalog(None, DEFAULT_LANGUAGE);
-    let fallback = bundled.get(key).or(english.as_ref()).or(own.as_ref());
+    let builtin = builtin_default(lang, key).map(str::to_string);
+    let fallback = bundled
+        .get(key)
+        .or(english.as_ref())
+        .or(own.as_ref())
+        .or(builtin.as_ref());
     let Some(fallback) = fallback else {
         tracing::debug!("i18n miss: key={key:?} lang={lang:?}");
         return key.to_string();

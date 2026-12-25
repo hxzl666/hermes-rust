@@ -247,7 +247,7 @@ fn model_picker_applies_an_offline_preset_and_preserves_it_on_failure() {
         assert!(!state.modal_active());
         assert!(state
             .status_message
-            .contains("unsupported MoA preset 'fixture-unknown'"));
+            .contains("不支持的 MoA 预设 'fixture-unknown'"));
         assert!(state.status_message.ends_with("staying on moa:default."));
         assert_eq!(
             app.ui_messages.last().unwrap().message.content.as_deref(),

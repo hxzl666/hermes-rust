@@ -152,7 +152,7 @@ fn ensure_reuses_each_profiles_gateway_and_stop_ignores_another_profiles_pid() {
     assert_eq!(local::running_pid(&a).unwrap(), None);
     let stopped = gateway(&a, &["status"]).assert().success();
     assert!(String::from_utf8_lossy(&stopped.get_output().stdout)
-        .contains("Gateway status: not running"));
+        .contains("网关状态：未运行"));
     assert_eq!(local::running_pid(&b).unwrap(), Some(pid_b));
     assert_eq!(ensure(&b), second);
     gateway(&b, &["stop"]).assert().success();
@@ -191,7 +191,7 @@ fn restart_stops_the_profiles_gateway_and_serves_it_from_the_new_process() {
     let output = restarted.wait_with_output().unwrap();
     assert!(output.status.success());
     assert!(
-        String::from_utf8_lossy(&output.stdout).contains(&format!("Stopped gateway PID {old}."))
+        String::from_utf8_lossy(&output.stdout).contains(&format!("已停止网关 PID {old}."))
     );
     assert_eq!(local::running_pid(home.path()).unwrap(), None);
 }

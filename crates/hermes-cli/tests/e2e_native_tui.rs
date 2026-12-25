@@ -304,7 +304,7 @@ async fn native_tui_persists_timestamps_and_inserts_the_selected_question_answer
     std::fs::write(&config_path, valid_config).unwrap();
 
     terminal.write_all(b"\x1b[200~/ask\x1b[201~\r").unwrap();
-    read_until(&mut terminal, b"Usage:").await;
+    read_until(&mut terminal, "用法：".as_bytes()).await;
     terminal
         .write_all(b"\x1b[200~/question Which fixture? | Alpha fixture | Beta fixture\x1b[201~\r")
         .unwrap();
@@ -446,7 +446,7 @@ async fn native_tui_filters_pickers_and_applies_skin_and_personality() {
         .unwrap();
     read_until(&mut terminal, b"Select Personality").await;
     terminal.write_all(b"concise\r").unwrap();
-    read_until(&mut terminal, b"Personality: concise").await;
+    read_until(&mut terminal, b"人格：concise").await;
 
     terminal.write_all(b"\x1b[200~/quit\x1b[201~\r").unwrap();
     read_until(&mut terminal, b"\x1b[?1049l").await;
@@ -475,7 +475,7 @@ async fn native_tui_opens_the_same_preset_from_the_provider_list_and_by_name() {
     terminal.write_all(b"moa\x1b[H\r").unwrap();
     read_until(&mut terminal, b"moa:default").await;
     terminal.write_all(b"\r").unwrap();
-    read_until(&mut terminal, b"Model switched to: moa:default").await;
+    read_until(&mut terminal, b"模型已切换为：moa:default").await;
 
     terminal
         .write_all(b"\x1b[200~/model MoA\x1b[201~\r")
@@ -598,7 +598,7 @@ llm_providers:
             terminal.write_all(b"k").unwrap();
             read_until(&mut terminal, "❯ fixture-a".as_bytes()).await;
             terminal.write_all(b"\r").unwrap();
-            read_until(&mut terminal, b"Model switched to: local-test:fixture-a").await;
+            read_until(&mut terminal, b"模型已切换为：local-test:fixture-a").await;
         } else {
             terminal.write_all(b"q").unwrap();
             read_until(&mut terminal, b"Model switch cancelled.").await;
@@ -845,7 +845,7 @@ async fn native_tui_explains_invalid_commands_and_still_runs_a_valid_alias() {
         ("/blankexec", "has no command defined"),
         ("/blankalias", "has no target defined"),
         ("/badkind", "has unsupported type"),
-        ("/unknownfixture", "Unknown command: /unknownfixture"),
+        ("/unknownfixture", "未知命令：/unknownfixture"),
         ("/learn", "what to learn"),
         ("/guide", "send a normal chat message."),
     ] {
@@ -1038,7 +1038,7 @@ llm_providers:
     discover_models: false
     models: [initial, restored]
 streaming:
-  enabled: {}
+  已启用：{}
 "#,
             provider.uri(),
             !managed
@@ -1310,7 +1310,7 @@ async fn acp_setup_checks_browser_dependencies_after_consent() {
         command.env("PATH", sandbox.path());
         let (mut child, mut terminal, _) = start_command_in_pty(command);
         let output = read_until(&mut terminal, b"Set up ACP browser tools now? [y/N]").await;
-        assert!(String::from_utf8_lossy(&output).contains("Current model: openai:fixture-model"));
+        assert!(String::from_utf8_lossy(&output).contains("当前模型：openai:fixture-model"));
         terminal.write_all(reply).unwrap();
         if !success {
             read_until(&mut terminal, missing_node.as_bytes()).await;
@@ -1331,7 +1331,7 @@ async fn acp_setup_checks_browser_dependencies_after_consent() {
             .unwrap();
         assert_eq!(output.status.success(), success, "{output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stdout).contains("Current model: openai:fixture-model"),
+            String::from_utf8_lossy(&output.stdout).contains("当前模型：openai:fixture-model"),
             "{output:?}"
         );
         if !success {
@@ -1355,9 +1355,9 @@ async fn gateway_setup_leaves_the_existing_config_unchanged_when_cancelled() {
         start_in_pty(sandbox.path(), &["gateway", "setup"], false);
     read_until(&mut terminal, "[✓] API Server".as_bytes()).await;
     terminal.write_all(b"k ").unwrap();
-    read_until(&mut terminal, b"none selected").await;
+    read_until(&mut terminal, b"未选择").await;
     terminal.write_all(b"q").unwrap();
-    let restored = read_until(&mut terminal, b"Gateway setup cancelled.").await;
+    let restored = read_until(&mut terminal, b"网关设置已取消。").await;
     assert!(restored.windows(8).any(|bytes| bytes == b"\x1b[?1049l"));
     assert!(timeout(Duration::from_secs(10), child.wait())
         .await
@@ -1390,7 +1390,7 @@ async fn gateway_setup_saves_the_selected_loopback_api_server() {
     )
     .await;
     terminal.write_all(b"\r").unwrap();
-    read_until(&mut terminal, b"Gateway setup complete.").await;
+    read_until(&mut terminal, b"网关设置完成。").await;
     assert!(timeout(Duration::from_secs(10), child.wait())
         .await
         .expect("gateway setup shutdown timeout")

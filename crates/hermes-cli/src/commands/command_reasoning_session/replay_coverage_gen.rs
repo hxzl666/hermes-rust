@@ -150,7 +150,7 @@ fn render_focus_filters_by_trace() {
 
     assert_eq!(
         render_replay_trace_focus(&path, "   ", 10).expect("usage"),
-        "Usage: /raw trace focus <trace-id> [N]"
+        "用法：/raw trace focus <trace-id> [N]"
     );
 
     let none = render_replay_trace_focus(&path, "zzz", 10).expect("none");

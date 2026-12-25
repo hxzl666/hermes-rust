@@ -29,8 +29,8 @@ async fn logs_are_limited_and_feedback_appends_only_nonempty_notes() {
             );
             assert_eq!(lines.next(), None);
 
-            assert!(output[2].starts_with("Usage: /feedback <note>\n"));
-            assert_eq!(output[3], "Usage: /feedback <note>");
+            assert!(output[2].starts_with("用法：/feedback <note>\n"));
+            assert_eq!(output[3], "用法：/feedback <note>");
             let confirmation = format!(
                 "Feedback captured in {}",
                 logs.join("feedback.ndjson").display()
@@ -85,7 +85,7 @@ async fn experiment_steering_changes_only_when_requested() {
         "experiment_steering_changes_only_when_requested",
         &[],
         |_, output| {
-            let usage = "Usage: /experiment <label or instruction> | /experiment clear";
+            let usage = "用法：/experiment <label or instruction> | /experiment clear";
             assert_eq!(output.len(), 6);
             assert_eq!(output[0], format!("Experiment steering: (none)\n{usage}"));
             assert_eq!(output[1], usage);
@@ -349,8 +349,8 @@ async fn mouse_status_validation_and_both_setting_forms_update_consistently() {
                 output,
                 &[
                     "Mouse interactions: OFF (use `/mouse on` or `/mouse off`)",
-                    "Usage: /mouse [on|off|toggle]",
-                    "Usage: /mouse [on|off|toggle]",
+                    "用法：/mouse [on|off|toggle]",
+                    "用法：/mouse [on|off|toggle]",
                     "Mouse interactions: ON",
                     "Mouse interactions: ON (use `/mouse on` or `/mouse off`)",
                     "Mouse interactions: OFF",

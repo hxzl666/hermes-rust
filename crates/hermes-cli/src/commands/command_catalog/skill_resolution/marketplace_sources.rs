@@ -113,14 +113,14 @@ async fn resolve_official_skill_source_from_catalog(
     let req = requested.trim().trim_matches('/');
     if req.is_empty() {
         return Err(AgentError::Config(
-            "Missing official skill identifier (e.g., official/security/1password).".to_string(),
+            "缺少官方技能标识符（如 official/security/1password）。".to_string(),
         ));
     }
 
     let normalized = canonicalize_official_skill_dir(req.trim_start_matches("official/"));
     if normalized.is_empty() {
         return Err(AgentError::Config(
-            "Missing official skill identifier (e.g., official/security/1password).".to_string(),
+            "缺少官方技能标识符（如 official/security/1password）。".to_string(),
         ));
     }
 
@@ -231,7 +231,7 @@ async fn resolve_skills_sh_source_with(
     let req = requested.trim().trim_matches('/');
     if req.is_empty() {
         return Err(AgentError::Config(
-            "Missing skills.sh skill identifier.".to_string(),
+            "缺少skills.sh 技能标识符。".to_string(),
         ));
     }
     if let Some((repo, _, skill_dir)) = parse_explicit_github_skill(req) {

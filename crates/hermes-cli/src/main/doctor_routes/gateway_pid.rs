@@ -29,7 +29,7 @@ fn gateway_pid_diagnostic(
     live: std::io::Result<bool>,
 ) -> serde_json::Value {
     println!(
-        "  gateway pid... {}",
+        "  网关 pid… {}",
         match live {
             Ok(true) => "✓",
             Ok(false) => "(not running)",

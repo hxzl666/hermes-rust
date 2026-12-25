@@ -105,7 +105,7 @@ pub(super) struct DiffRequest {
 }
 
 pub(super) const DIFF_USAGE: &str =
-    "Usage: /diff [staged|all] [--stat] [path...]\n`/diff session` needs checkpoints, which Reformed does not keep; plain /diff reads git directly.";
+    "用法：/diff [staged|all] [--stat] [path...]\n`/diff session` 需要检查点，Reformed 不保留检查点；普通 /diff 直接读取 git。";
 
 /// Reads `/diff` arguments; `Err` holds the message to show. Quoted paths
 /// keep their spaces, as upstream's shell-style split does.

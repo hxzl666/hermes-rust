@@ -110,7 +110,7 @@ fn run_route_learning(cli: Cli, action: Option<String>, json: bool) -> Result<()
                     serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
                 );
             } else {
-                println!("Route-learning state cleared: {}", path.display());
+                println!("已清除路由学习状态：{}", path.display());
             }
             return Ok(());
         }
@@ -162,7 +162,7 @@ fn run_route_learning(cli: Cli, action: Option<String>, json: bool) -> Result<()
         return Ok(());
     }
 
-    println!("Route-learning state: {}", path.display());
+    println!("路由学习状态：{}", path.display());
     println!(
         "TTL={}s half_life={}s entries={}",
         route_learning_ttl_secs(),
@@ -170,7 +170,7 @@ fn run_route_learning(cli: Cli, action: Option<String>, json: bool) -> Result<()
         rows.len()
     );
     if rows.is_empty() {
-        println!("(no learned routes yet)");
+        println!("（尚无已学习的路由）");
         return Ok(());
     }
     println!();
@@ -431,7 +431,7 @@ fn run_route_health(cli: Cli, action: Option<String>, json: bool) -> Result<(), 
                     serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
                 );
             } else {
-                println!("Route-health report cleared: {}", report_path.display());
+                println!("已清除路由健康报告：{}", report_path.display());
             }
             return Ok(());
         }
@@ -523,7 +523,7 @@ fn run_route_health(cli: Cli, action: Option<String>, json: bool) -> Result<(), 
         return Ok(());
     }
 
-    println!("Route-health report: {}", report_path.display());
+    println!("路由健康报告：{}", report_path.display());
     println!(
         "Overall={} entries={} avg_score={:.3} (healthy={} watch={} degraded={} critical={})",
         overall,
@@ -535,7 +535,7 @@ fn run_route_health(cli: Cli, action: Option<String>, json: bool) -> Result<(), 
         critical
     );
     if entries.is_empty() {
-        println!("(no routes learned yet)");
+        println!("（尚未学习到路由）");
         return Ok(());
     }
     println!(
@@ -596,8 +596,8 @@ fn run_route_autotune(
                     serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
                 );
             } else {
-                println!("Route-autotune artifacts cleared.");
-                println!("State: {}", autotune_state_path.display());
+                println!("已清除路由自动调优产物。");
+                println!("状态：{}", autotune_state_path.display());
                 println!("Env:   {}", autotune_env_path.display());
             }
             return Ok(());
@@ -715,7 +715,7 @@ fn run_route_autotune(
         return Ok(());
     }
 
-    println!("Route-autotune plan: {}", autotune_state_path.display());
+    println!("路由自动调优计划：{}", autotune_state_path.display());
     println!(
         "Overall={} entries={} avg_score={:.3} confidence={} applied={}",
         overall,
@@ -725,19 +725,19 @@ fn run_route_autotune(
         if should_apply { "yes" } else { "no" },
     );
     if !plan.reasons.is_empty() {
-        println!("Reasons: {}", plan.reasons.join(", "));
+        println!("原因：{}", plan.reasons.join(", "));
     }
-    println!("\nSuggested overrides:");
+    println!("\n建议的覆盖：");
     for (key, value) in &plan.overrides {
         println!("  {:<44} {}", key, value);
     }
     if should_apply {
         println!(
-            "\nApplied overrides file: {} (loaded automatically on next start unless env explicitly overrides a key)",
+            "\n已应用覆盖文件：{}（下次启动时自动加载，除非环境变量显式覆盖某个键）",
             autotune_env_path.display()
         );
     } else {
-        println!("\nRun `hermes route-autotune apply --apply` to persist these overrides.");
+        println!("\n运行 `hermes route-autotune apply --apply` 持久化这些覆盖。");
     }
     Ok(())
 }
@@ -811,10 +811,10 @@ fn run_incident_pack(
                 .map_err(|e| AgentError::Config(format!("serialize incident-pack json: {}", e)))?
         );
     } else {
-        println!("Incident pack created: {}", bundle.display());
-        println!("Snapshot: {}", snapshot_path.display());
+        println!("已创建事件包：{}", bundle.display());
+        println!("快照：{}", snapshot_path.display());
         if let Some(sig) = payload["bundle_signature"].as_str() {
-            println!("Bundle signature: {}", sig);
+            println!("包签名：{}", sig);
         }
     }
     Ok(())
@@ -869,12 +869,12 @@ fn run_rotate_provenance_key(cli: Cli, json: bool) -> Result<(), AgentError> {
                 .map_err(|e| AgentError::Config(format!("serialize rotate response: {}", e)))?
         );
     } else {
-        println!("Rotated provenance signing key.");
-        println!("Active key: {}", path.display());
+        println!("已轮换来源签名密钥。");
+        println!("当前密钥：{}", path.display());
         if let Some(prev) = archived_path {
-            println!("Archived previous key: {}", prev.display());
+            println!("已归档旧密钥：{}", prev.display());
         }
-        println!("New key id: {}", key_id);
+        println!("新密钥 id：{}", key_id);
     }
     Ok(())
 }

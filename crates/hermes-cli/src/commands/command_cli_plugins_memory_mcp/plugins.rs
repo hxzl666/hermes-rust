@@ -450,7 +450,7 @@ fn run_plugins_interactive_toggle() -> Result<(), AgentError> {
         }
     }
 
-    println!("\nUpdated plugin state:");
+    println!("\n插件状态已更新：");
     println!("{}", render_plugin_surface_table(&rows));
     Ok(())
 }
@@ -458,12 +458,12 @@ fn run_plugins_interactive_toggle() -> Result<(), AgentError> {
 pub async fn handle_cli_external_plugin_subcommand(raw: Vec<String>) -> Result<(), AgentError> {
     if raw.is_empty() {
         return Err(AgentError::Config(
-            "Unknown command. Run `hermes --help` for available commands.".to_string(),
+            "未知命令。运行 `hermes --help` 查看可用命令。".to_string(),
         ));
     }
     let command_name = raw[0].trim().to_string();
     Err(AgentError::Config(format!(
-        "Unknown command '{}'. Run `hermes --help` for Rust-native commands. Python plugin command dispatch is disabled in Reformed Agent's Rust-only runtime.",
+        "未知命令 '{}'。运行 `hermes --help` 查看 Rust 原生命令。Reformed Agent 的纯 Rust 运行时已禁用 Python 插件命令分发。",
         command_name
     )))
 }

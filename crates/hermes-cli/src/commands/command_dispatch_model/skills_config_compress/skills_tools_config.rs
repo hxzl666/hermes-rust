@@ -318,7 +318,7 @@ fn handle_tools_toggle_command(app: &mut App, args: &[&str]) -> Result<CommandRe
     if tool_name.is_empty() {
         emit_command_output(
             app,
-            "Usage: /tools [list] [filter] | /tools enable <name> | /tools disable <name>",
+            "用法：/tools [list] [filter] | /tools enable <name> | /tools disable <name>",
         );
         return Ok(CommandResult::Handled);
     }
@@ -376,7 +376,7 @@ fn handle_config_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
         match args[0] {
             "get" => {
                 if args.len() < 2 {
-                    emit_command_output(app, "Usage: /config get <key>");
+                    emit_command_output(app, "用法：/config get <key>");
                 } else {
                     let key = args[1];
                     let value = get_config_value(app, key);
@@ -391,7 +391,7 @@ fn handle_config_command(app: &mut App, args: &[&str]) -> Result<CommandResult, 
             }
             "set" => {
                 if args.len() < 3 {
-                    emit_command_output(app, "Usage: /config set <key> <value>");
+                    emit_command_output(app, "用法：/config set <key> <value>");
                 } else {
                     let key = args[1];
                     let value = args[2..].join(" ");

@@ -106,7 +106,7 @@ fn skills_cli_resets_only_the_named_local_skill() {
 
     let missing = skills(root, &["reset"]).assert().failure();
     assert!(String::from_utf8_lossy(&missing.get_output().stderr)
-        .contains("Missing skill name. Usage: hermes skills reset <name>"));
+        .contains("缺少技能名称。用法：hermes skills reset <name>"));
     assert!(original.join("notes.md").exists());
 
     for name in ["heron-notes", "plover-notes"] {

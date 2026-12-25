@@ -326,7 +326,7 @@ async fn run_resume(cli: Cli, requested_session_id: Option<String>) -> Result<()
         Err(err) if should_resume_fallback_to_fresh(requested, &err) => {
             let mut app = App::new(cli).await?;
             app.push_ui_assistant(
-                "No saved sessions found yet. Started a fresh session; future turns will autosave for `resume`.",
+                "尚未找到已保存的会话。已开始新会话；后续轮次将自动保存以供 `resume` 使用。",
             );
             return hermes_cli::tui::run(app).await;
         }
@@ -353,7 +353,7 @@ async fn run_resume(cli: Cli, requested_session_id: Option<String>) -> Result<()
     app.history_index = 0;
     app.session_objective = extract_session_objective(&app.messages);
     app.push_ui_assistant(format!(
-        "Resumed session `{}` from {} ({} messages).",
+        "已从 {} 恢复会话 `{}`（{} 条消息）。",
         payload.resolved_id,
         payload.source_path.display(),
         app.messages.len()
@@ -464,14 +464,14 @@ fn parse_resume_payload_file(
 ) -> Result<ResumeSessionPayload, AgentError> {
     let raw = std::fs::read_to_string(&source_path).map_err(|e| {
         AgentError::Io(format!(
-            "Failed to read session file {}: {}",
+            "读取会话文件 {} 失败：{}",
             source_path.display(),
             e
         ))
     })?;
     let doc: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
         AgentError::Config(format!(
-            "Failed to parse session file {}: {}",
+            "解析会话文件 {} 失败：{}",
             source_path.display(),
             e
         ))
@@ -526,7 +526,7 @@ fn parse_resume_payload_file(
         .and_then(|v| v.as_array())
         .ok_or_else(|| {
             AgentError::Config(format!(
-                "Session file {} does not contain a valid `messages` array.",
+                "会话文件 {} 不包含有效的 `messages` 数组。",
                 source_path.display()
             ))
         })?;
@@ -594,7 +594,7 @@ fn resolve_latest_nonempty_session_file(
     let mut candidates: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
     let rd = std::fs::read_dir(sessions_dir).map_err(|e| {
         AgentError::Io(format!(
-            "Failed to read sessions directory {}: {}",
+            "读取会话目录 {} 失败：{}",
             sessions_dir.display(),
             e
         ))
@@ -623,7 +623,7 @@ fn resolve_latest_nonempty_session_file(
         }
     }
     Err(AgentError::Config(format!(
-        "No non-empty saved sessions found in {}.",
+        "{} 中未找到非空的已保存会话。",
         sessions_dir.display()
     )))
 }
@@ -711,7 +711,7 @@ fn resolve_resume_session_file_by_id_query(
     let mut candidates = Vec::new();
     let rd = std::fs::read_dir(sessions_dir).map_err(|e| {
         AgentError::Io(format!(
-            "Failed to read sessions directory {}: {}",
+            "读取会话目录 {} 失败：{}",
             sessions_dir.display(),
             e
         ))
@@ -761,7 +761,7 @@ fn resolve_resume_session_file(
         let mut candidates: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
         let rd = std::fs::read_dir(sessions_dir).map_err(|e| {
             AgentError::Io(format!(
-                "Failed to read sessions directory {}: {}",
+                "读取会话目录 {} 失败：{}",
                 sessions_dir.display(),
                 e
             ))
@@ -801,7 +801,7 @@ fn resolve_resume_session_file(
         }
         let Some((path, _)) = candidates.into_iter().next() else {
             return Err(AgentError::Config(format!(
-                "No saved sessions found in {}.",
+                "{} 中未找到已保存的会话。",
                 sessions_dir.display()
             )));
         };

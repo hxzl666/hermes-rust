@@ -17,7 +17,7 @@ async fn readiness_full_probes_local_memory_while_quick_skips_it() {
         .contains("prod: warnings and fails"));
     assert!(command_output(&mut app, "/boot", &["profile", "fixture"])
         .await
-        .contains("Usage: /boot profile"));
+        .contains("用法：/boot profile"));
     assert!(command_output(&mut app, "/boot", &["profile", "prod"])
         .await
         .contains("Boot profile set to prod"));
@@ -82,9 +82,9 @@ async fn walkthrough_tracks_full_progress_and_preserves_events_after_reset() {
     assert!(next.contains("Next walkthrough step: boot-full"), "{next}");
 
     for (args, expected) in [
-        (&["done"][..], "Usage: /walkthrough done"),
+        (&["done"][..], "用法：/walkthrough done"),
         (&["done", "not-a-step"][..], "Unknown step 'not-a-step'"),
-        (&["not-an-action"][..], "Usage: /walkthrough [status"),
+        (&["not-an-action"][..], "用法：/walkthrough [status"),
     ] {
         let output = command_output(&mut app, "/walkthrough", args).await;
         assert!(output.contains(expected), "{output}");

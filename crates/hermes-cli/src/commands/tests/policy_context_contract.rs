@@ -229,20 +229,20 @@ async fn pet_command_validates_changes_and_reloads_saved_preferences() {
         (&["wake"], "Pet enabled."),
         (&["tuck"], "Pet hidden."),
         (&["toggle"], "Pet enabled."),
-        (&["set"], "Usage: /pet set"),
+        (&["set"], "用法：/pet set"),
         (&["set", "penguin"], "Unknown species"),
         (&["species", " OtTer "], "species: otter"),
-        (&["mood"], "Usage: /pet mood"),
+        (&["mood"], "用法：/pet mood"),
         (&["mood", "violet"], "Unknown mood"),
         (&["mood", "sleepy"], "mood: sleepy"),
-        (&["dock"], "Usage: /pet dock"),
-        (&["dock", "centre"], "Usage: /pet dock"),
+        (&["dock"], "用法：/pet dock"),
+        (&["dock", "centre"], "用法：/pet dock"),
         (&["dock", "right"], "dock: right"),
         (&["dock", "left"], "dock: left"),
-        (&["speed"], "Usage: /pet speed"),
-        (&["speed", "fast"], "Usage: /pet speed"),
+        (&["speed"], "用法：/pet speed"),
+        (&["speed", "fast"], "用法：/pet speed"),
         (&["speed", "660"], "speed_ms: 660"),
-        (&["unknown"], "Usage: /pet"),
+        (&["unknown"], "用法：/pet"),
     ] {
         let output = command_output(&mut app, "/pet", args).await;
         assert!(output.contains(text), "{args:?}: {output}");
@@ -316,7 +316,7 @@ async fn recap_and_context_report_the_merged_transcript_without_rewriting_it() {
     assert!(!footprint.contains("second line"));
     assert!(command_output(&mut app, "/context", &["unknown"])
         .await
-        .contains("Usage: /context"));
+        .contains("用法：/context"));
     assert_eq!(app.messages, durable);
 }
 
@@ -353,7 +353,7 @@ async fn policy_reports_and_applies_the_selected_profile() {
     assert!(profiles.contains("dev"));
 
     let invalid = command_output(&mut app, "/policy", &["unknown"]).await;
-    assert!(invalid.contains("Usage: /policy"));
+    assert!(invalid.contains("用法：/policy"));
     let status = command_output(&mut app, "/policy", &["status"]).await;
     assert!(status.contains("Policy profile: strict"));
     let standard = command_output(&mut app, "/policy", &["prod"]).await;
@@ -407,7 +407,7 @@ async fn operator_controls_update_overrides_in_the_isolated_runtime() {
     }
     let mut app = build_test_app_with_stream(&hermes_config::hermes_home()).await;
     for (args, expected) in [
-        (&["help"][..], "Operator control plane commands"),
+        (&["help"][..], "运维控制面命令"),
         (&["unknown"], "Unknown /ops target"),
         (&["budget", "list"], "Repo-review budget profiles"),
         (
@@ -423,7 +423,7 @@ async fn operator_controls_update_overrides_in_the_isolated_runtime() {
             &["budget", "status"],
             "repo_review_budget profile=aggressive",
         ),
-        (&["budget", "unknown"], "Usage: /ops budget"),
+        (&["budget", "unknown"], "用法：/ops budget"),
         (
             &["budget", "clear"],
             "Cleared repo-review budget runtime overrides",
@@ -438,7 +438,7 @@ async fn operator_controls_update_overrides_in_the_isolated_runtime() {
             &["toolprofile", "show"],
             "repo_review_tool_profile mode=focus",
         ),
-        (&["tool_profile", "unknown"], "Usage: /ops tool-profile"),
+        (&["tool_profile", "unknown"], "用法：/ops tool-profile"),
         (
             &["tool-profile", "clear"],
             "Cleared repo-review tool profile override",
@@ -447,7 +447,7 @@ async fn operator_controls_update_overrides_in_the_isolated_runtime() {
             &["tool-profile", "status"],
             "repo_review_tool_profile mode=off",
         ),
-        (&["skills-tier", "unknown"], "Usage: /ops skills-tier"),
+        (&["skills-tier", "unknown"], "用法：/ops skills-tier"),
         (&["skills-tier", "trusted"], "skills_tier set to 'trusted'"),
         (
             &["skills-tier", "status"],
@@ -473,16 +473,16 @@ async fn reporting_commands_show_runtime_state_and_validate_arguments() {
         ("/whoami", &[][..], "Active profile: default"),
         ("/telemetry", &["status"], "model: fixture:runtime-contract"),
         ("/telemetry", &["lane"], "lane hints:"),
-        ("/telemetry", &["unknown"], "Usage: /telemetry"),
+        ("/telemetry", &["unknown"], "用法：/telemetry"),
         ("/runbook", &["list"], "replay-trace"),
-        ("/runbook", &["show"], "Usage: /runbook show"),
+        ("/runbook", &["show"], "用法：/runbook show"),
         ("/runbook", &["show", "unknown"], "Unknown runbook"),
         (
             "/runbook",
             &["show", "replay-trace"],
             "Inspect, verify, export, and diff replay traces",
         ),
-        ("/runbook", &["unknown"], "Usage: /runbook"),
+        ("/runbook", &["unknown"], "用法：/runbook"),
     ] {
         let output = command_output(&mut app, command, args).await;
         assert!(output.contains(expected), "{command} {args:?}: {output}");
@@ -571,7 +571,7 @@ async fn qos_status_reports_and_ranks_local_route_health() {
     assert!(!status.contains("out-of-range"), "{status}");
     let invalid = command_output(&mut app, "/qos", &["autotune", "invalid"]).await;
     assert!(
-        invalid.contains("Usage: /qos autotune [plan|apply]"),
+        invalid.contains("用法：/qos autotune [plan|apply]"),
         "{invalid}"
     );
 }
@@ -665,7 +665,7 @@ async fn runtime_skin_commands_list_and_validate_changes_before_queuing_them() {
     );
 
     for (command, args, expected) in [
-        ("/skin", &["set"][..], "Usage: `/skin list`"),
+        ("/skin", &["set"][..], "用法：`/skin list`"),
         (
             "/skin",
             &["set", "unknown-fixture-skin"],

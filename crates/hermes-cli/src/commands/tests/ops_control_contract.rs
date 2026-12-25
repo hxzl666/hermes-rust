@@ -25,7 +25,7 @@ async fn policy_simulation_reports_decisions_without_dispatch() {
     for (args, expected) in [
         (&[][..], "usage: /simulate <tool_name> [json-params]"),
         (&["STATUS"][..], "counters: allow=0 deny=0"),
-        (&["  "][..], "Usage: /simulate <tool_name>"),
+        (&["  "][..], "用法：/simulate <tool_name>"),
         (&["fixture_allowed", "[]"][..], "must be a JSON object"),
         (
             &["fixture_allowed", "{"][..],

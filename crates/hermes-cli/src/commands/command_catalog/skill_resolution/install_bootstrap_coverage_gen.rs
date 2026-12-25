@@ -226,16 +226,16 @@ async fn locked_skill_sources_keep_source_specific_diagnostics() {
         .build()
         .expect("client");
     for (source, identifier, diagnostic) in [
-        ("official", " ", "Missing official skill identifier"),
+        ("official", " ", "缺少官方技能标识符"),
         (
             "skills.sh",
             "skills.sh/",
-            "Missing skills.sh skill identifier.",
+            "缺少skills.sh 技能标识符。",
         ),
         (
             "skills-sh",
             "skills-sh/",
-            "Missing skills.sh skill identifier.",
+            "缺少skills.sh 技能标识符。",
         ),
         (
             "tap",

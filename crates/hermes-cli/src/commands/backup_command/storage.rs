@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use hermes_config::pinned_dir::{PinnedDir, PinnedDirOpen, PinnedEntryKind, PinnedEntryStat};
 use serde::Serialize;
 
-const USAGE: &str = "Usage: /backup storage [--json]";
+const USAGE: &str = "用法：/backup storage [--json]";
 const MAX_WALK_DEPTH: usize = 32;
 pub(crate) const DEFAULT_TEMP_UPLOAD_TTL_SECS: u64 = 24 * 60 * 60;
 

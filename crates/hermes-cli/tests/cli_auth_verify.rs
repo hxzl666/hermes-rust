@@ -98,7 +98,7 @@ async fn oneshot_retries_oauth_rejection_once_without_opening_login() {
             assert!(vault.is_dir());
         } else {
             assert!(
-                stdout.contains("Auth verify: provider='openai', status=unverified"),
+                stdout.contains("认证验证：provider='openai', status=unverified"),
                 "{stdout}\n{stderr}"
             );
         }
@@ -195,7 +195,7 @@ async fn oneshot_login_repair_that_fails_asks_for_a_manual_login() {
         "{terminal}"
     );
     assert!(
-        terminal.contains("Action required: run `reformed auth login openai` in a real terminal"),
+        terminal.contains("需要操作：请在真实终端运行 `reformed auth login openai`"),
         "{terminal}"
     );
 }
@@ -322,8 +322,8 @@ async fn oauth_status_reports_offline_provider_metadata_and_masks_fixture_tokens
                     "{provider}: {stdout}"
                 );
                 if provider == "google-gemini-cli" {
-                    assert!(stdout.contains("Google account: fixture@example.invalid"));
-                    assert!(stdout.contains("Google project_id: fixture-project"));
+                    assert!(stdout.contains("Google 账号：fixture@example.invalid"));
+                    assert!(stdout.contains("Google project_id：fixture-project"));
                 }
             } else {
                 assert!(stdout.contains("OAuth detail:"), "{provider}: {stdout}");
@@ -361,16 +361,16 @@ async fn auth_pool_imports_local_oauth_state_and_clears_it_when_removed() {
                 "--label",
                 "fixture-entry",
             ][..],
-            "Added Anthropic OAuth credential (label='fixture-entry'",
+            "已添加 Anthropic OAuth 凭证（label='fixture-entry'",
         ),
-        (&["auth", "list", "anthropic"], "anthropic (1 credentials):"),
+        (&["auth", "list", "anthropic"], "anthropic (1 个凭证）："),
         (
             &["auth", "remove", "anthropic", "fixture-entry"],
-            "Removed pooled credential for provider 'anthropic' (label='fixture-entry'",
+            "已删除提供商 'anthropic' (label='fixture-entry'",
         ),
         (
             &["auth", "list", "anthropic"],
-            "No pooled credentials configured.",
+            "未配置池化凭证。",
         ),
     ] {
         let output = tokio::time::timeout(
@@ -648,7 +648,7 @@ async fn auth_matrix_reports_presence_and_source_without_exposing_values() {
         output.status
     );
     let stdout = String::from_utf8(output.stdout).expect("auth matrix output");
-    assert!(stdout.contains("Auth status matrix:"));
+    assert!(stdout.contains("认证状态矩阵："));
     assert!(
         !stdout.contains(fixture),
         "matrix displayed the fixture value"
@@ -961,7 +961,7 @@ async fn qwen_verification_omits_untrusted_refresh_error_details() {
     );
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
     let stderr = String::from_utf8(output.stderr).expect("UTF-8 stderr");
-    assert!(stdout.contains("Auth verify: provider='qwen-oauth', status=missing"));
+    assert!(stdout.contains("认证验证：provider='qwen-oauth', status=missing"));
     assert!(
         !stdout.contains(FIXTURE_MARKER) && !stderr.contains(FIXTURE_MARKER),
         "the CLI displayed the response's free-form description"
@@ -1008,11 +1008,11 @@ async fn qwen_login_and_pool_import_use_the_isolated_cli_state() {
                 "--label",
                 "field-notes",
             ],
-            "Added Qwen OAuth credential (label='field-notes'",
+            "已添加 Qwen OAuth 凭证（label='field-notes'",
         ),
         (
             &["auth", "list", "qwen-oauth"],
-            "qwen-oauth (1 credentials):",
+            "qwen-oauth (1 个凭证）：",
         ),
         (
             &["auth", "verify", "qwen-oauth"],
@@ -1255,7 +1255,7 @@ async fn nous_portal_imports_and_verifies_credentials_across_cli_commands() {
         nous_cli(sandbox.path(), &origin),
         &["secrets", "list"],
         true,
-        &["Stored providers (1):", "- nous (env: NOUS_API_KEY)"],
+        &["已存储的提供商（1):", "- nous (env: NOUS_API_KEY)"],
         &hidden,
     )
     .await;
@@ -1265,7 +1265,7 @@ async fn nous_portal_imports_and_verifies_credentials_across_cli_commands() {
         nous_cli(sandbox.path(), &origin),
         &add,
         true,
-        &["Added Nous OAuth credential (label='nous-1'"],
+        &["已添加 Nous OAuth 凭证（label='nous-1'"],
         &hidden,
     )
     .await;
@@ -1281,7 +1281,7 @@ async fn nous_portal_imports_and_verifies_credentials_across_cli_commands() {
             "wattle-notes",
         ],
         true,
-        &["Added Nous OAuth credential (label='wattle-notes'"],
+        &["已添加 Nous OAuth 凭证（label='wattle-notes'"],
         &hidden,
     )
     .await;
@@ -1289,7 +1289,7 @@ async fn nous_portal_imports_and_verifies_credentials_across_cli_commands() {
         nous_cli(sandbox.path(), &origin),
         &["auth", "list", "nous"],
         true,
-        &["nous (2 credentials):", "nous-1", "wattle-notes"],
+        &["nous (2 个凭证）：", "nous-1", "wattle-notes"],
         &hidden,
     )
     .await;

@@ -73,7 +73,7 @@ async fn handle_cli_plugins_with_registry(
         Some("enable") => {
             let plugin_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing plugin name. Usage: hermes plugins enable <name>".into(),
+                    "缺少插件名称。 用法：hermes plugins enable <name>".into(),
                 )
             })?;
             let marker = plugin_folder(&plugins_dir, &plugin_name)
@@ -95,7 +95,7 @@ async fn handle_cli_plugins_with_registry(
         Some("disable") => {
             let plugin_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing plugin name. Usage: hermes plugins disable <name>".into(),
+                    "缺少插件名称。 用法：hermes plugins disable <name>".into(),
                 )
             })?;
             let plugin_dir = plugin_folder(&plugins_dir, &plugin_name)
@@ -112,7 +112,7 @@ async fn handle_cli_plugins_with_registry(
         Some("install") => {
             let plugin_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing plugin name. Usage: hermes plugins install <name|url>".into(),
+                    "缺少插件名称。 用法：hermes plugins install <name|url>".into(),
                 )
             })?;
             println!("Installing plugin: {}...", shown(&plugin_name));
@@ -337,7 +337,7 @@ async fn handle_cli_plugins_with_registry(
         Some("remove") | Some("uninstall") => {
             let plugin_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing plugin name. Usage: hermes plugins remove <name>".into(),
+                    "缺少插件名称。 用法：hermes plugins remove <name>".into(),
                 )
             })?;
             let target = plugin_folder(&plugins_dir, &plugin_name)
@@ -578,7 +578,7 @@ async fn handle_cli_plugins_with_registry(
         Some("record") => {
             let plugin_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing plugin name. Usage: hermes plugins record <name> [--local]".into(),
+                    "缺少插件名称。 用法：hermes plugins record <name> [--local]".into(),
                 )
             })?;
             let named = plugins_named(&plugin_name);
@@ -632,7 +632,7 @@ async fn handle_cli_plugins_with_registry(
         Some("inspect") | Some("info") => {
             let plugin_name = name.ok_or_else(|| {
                 hermes_core::AgentError::Config(
-                    "Missing plugin name. Usage: hermes plugins inspect <name>".into(),
+                    "缺少插件名称。 用法：hermes plugins inspect <name>".into(),
                 )
             })?;
             let surface_rows = discover_plugin_surface(true);

@@ -172,7 +172,7 @@ async fn mutations(home: &Path) {
 
     assert_config_error(
         handle_cli_sessions(options("delete")).await.unwrap_err(),
-        "Missing session ID",
+        "缺少会话 ID",
     );
     let mut args = options("delete");
     args.id = Some("missing".into());
@@ -184,13 +184,13 @@ async fn mutations(home: &Path) {
 
     assert_config_error(
         handle_cli_sessions(options("rename")).await.unwrap_err(),
-        "Missing session ID",
+        "缺少会话 ID",
     );
     let mut args = options("rename");
     args.id = Some("before".into());
     assert_config_error(
         handle_cli_sessions(args).await.unwrap_err(),
-        "Missing new name",
+        "缺少新名称",
     );
 
     let mut args = options("rename");
@@ -489,7 +489,7 @@ async fn pairing(home: &Path) {
             handle_cli_pairing(Some(action.into()), None)
                 .await
                 .unwrap_err(),
-            &format!("Missing --device-id. Usage: hermes pairing {action}"),
+            &format!("缺少 --device-id。 用法：hermes pairing {action}"),
         );
     }
     for action in ["clear-pending", "bogus"] {

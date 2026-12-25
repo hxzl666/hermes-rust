@@ -41,7 +41,7 @@ async fn objective_lifecycle_persists_state_and_controls_prompt_injection() {
     let objective = "Document the public CLI";
 
     let empty = command_output(&mut app, "/objective", &[]).await;
-    assert!(empty.starts_with("No objective set.\nUsage: `/objective <text>`"));
+    assert!(empty.starts_with("No objective set.\n用法：`/objective <text>`"));
     assert_objective_output(
         &mut app,
         &["status"],
@@ -59,8 +59,8 @@ async fn objective_lifecycle_persists_state_and_controls_prompt_injection() {
             &["counterfactual", "|", "fewer repeats"],
             "Counterfactual scenario cannot be empty. Use: /objective counterfactual <scenario> | <expected_delta>",
         ),
-        (&["ledger", "bogus"], "Usage: /objective ledger [status|tail [n]|clear]"),
-        (&["context", "bogus"], "Usage: /objective context [status|list|max|balanced|fast]"),
+        (&["ledger", "bogus"], "用法：/objective ledger [status|tail [n]|clear]"),
+        (&["context", "bogus"], "用法：/objective context [status|list|max|balanced|fast]"),
     ] {
         assert_eq!(command_output(&mut app, "/objective", args).await, expected);
     }
@@ -74,7 +74,7 @@ async fn objective_lifecycle_persists_state_and_controls_prompt_injection() {
     assert_objective_output(&mut app, &[], "Current objective:").await;
 
     assert_objective_output(&mut app, &["lifecycle", "list"], "- paused").await;
-    assert_objective_output(&mut app, &["lifecycle", "unknown"], "Usage:").await;
+    assert_objective_output(&mut app, &["lifecycle", "unknown"], "用法：").await;
     assert_objective_output(
         &mut app,
         &["pause", "waiting", "for", "review"],
@@ -123,7 +123,7 @@ async fn objective_profile_changes_persist_and_reset_to_general_defaults() {
 
     assert_objective_output(&mut app, &["profile"], "profile_id: repo-general").await;
     assert_objective_output(&mut app, &["profile", "list"], "- operator-custom:").await;
-    assert_objective_output(&mut app, &["profile", "set"], "Usage: /objective profile set").await;
+    assert_objective_output(&mut app, &["profile", "set"], "用法：/objective profile set").await;
     assert_eq!(load_objective_profile().unwrap().profile_id, "repo-general");
 
     assert_objective_output(
@@ -139,7 +139,7 @@ async fn objective_profile_changes_persist_and_reset_to_general_defaults() {
     assert_objective_output(
         &mut app,
         &["profile", "unknown"],
-        "Usage: /objective profile",
+        "用法：/objective profile",
     )
     .await;
     assert_objective_output(&mut app, &["profile", "show"], "operator_hint: Fixture Operator").await;
@@ -171,7 +171,7 @@ async fn objective_wait_replaces_the_previous_target_and_records_each_transition
     let _home = TempHomeGuard::new(home.path());
     let mut app = build_test_app_with_stream(home.path()).await;
     assert_objective_output(&mut app, &["Write release notes"], "Session objective set:").await;
-    assert_objective_output(&mut app, &["wait"], "Usage: /objective wait").await;
+    assert_objective_output(&mut app, &["wait"], "用法：/objective wait").await;
 
     let pid = std::process::id();
     assert_objective_output(&mut app, &["wait", &pid.to_string()], &format!("pid={pid}")).await;
@@ -275,16 +275,16 @@ async fn objective_commands_persist_policy_and_workspace_records() {
         &format!("mode_hint: {}", context.preferred_retrieval_mode),
     )
     .await;
-    assert_objective_output(&mut app, &["simulator", "invalid"], "Usage:").await;
+    assert_objective_output(&mut app, &["simulator", "invalid"], "用法：").await;
     assert_objective_output(&mut app, &["simulator", "strict"], "mode=strict").await;
     assert_eq!(load_objective_simulation_policy().unwrap().mode, "strict");
     assert_objective_output(&mut app, &["simulator", "status"], "mode=strict").await;
-    assert_objective_output(&mut app, &["ensemble", "invalid"], "Usage:").await;
+    assert_objective_output(&mut app, &["ensemble", "invalid"], "用法：").await;
     assert_objective_output(&mut app, &["ensemble", "debate"], "mode=debate").await;
     assert_eq!(load_objective_ensemble_policy().unwrap().mode, "debate");
     assert_objective_output(&mut app, &["ensemble", "status"], "mode=debate").await;
 
-    assert_objective_output(&mut app, &["counterfactual"], "Usage:").await;
+    assert_objective_output(&mut app, &["counterfactual"], "用法：").await;
     assert_objective_output(
         &mut app,
         &["counterfactual", "Reuse the glossary | less editing"],

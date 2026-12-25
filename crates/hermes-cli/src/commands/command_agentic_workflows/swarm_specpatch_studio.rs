@@ -65,7 +65,7 @@ async fn handle_swarm_command(app: &mut App, args: &[&str]) -> Result<CommandRes
             emit_command_output(
                 app,
                 format!(
-                    "Swarm execution plan\n{}\n\nUsage: /swarm run [passes] [mode]\nmode: concurrent|sequential|graph",
+                    "Swarm execution plan\n{}\n\n用法：/swarm run [passes] [mode]\nmode: concurrent|sequential|graph",
                     pretty
                 ),
             );
@@ -141,7 +141,7 @@ async fn handle_swarm_command(app: &mut App, args: &[&str]) -> Result<CommandRes
         | "models" => return handle_quorum_command(app, args).await,
         _ => emit_command_output(
             app,
-            "Usage: /swarm [status|plan [mode]|run [passes] [mode]|cancel|artifact|on|off|voters <2..8>|models <a,b,c>]",
+            "用法：/swarm [status|plan [mode]|run [passes] [mode]|cancel|artifact|on|off|voters <2..8>|models <a,b,c>]",
         ),
     }
     Ok(CommandResult::Handled)
@@ -198,7 +198,7 @@ async fn handle_specpatch_command(
     if payload.is_empty() {
         emit_command_output(
             app,
-            "Usage: /specpatch <verify_cmd> | <candidate_cmd_1> | <candidate_cmd_2> ...",
+            "用法：/specpatch <verify_cmd> | <candidate_cmd_1> | <candidate_cmd_2> ...",
         );
         return Ok(CommandResult::Handled);
     }
@@ -455,7 +455,7 @@ async fn handle_studio_command(app: &mut App, args: &[&str]) -> Result<CommandRe
     {
         emit_command_output(
             app,
-            "Usage: /studio replay [status|verify [path]|diff <export_a.json> <export_b.json>]",
+            "用法：/studio replay [status|verify [path]|diff <export_a.json> <export_b.json>]",
         );
         return Ok(CommandResult::Handled);
     }
@@ -531,7 +531,7 @@ async fn handle_studio_command(app: &mut App, args: &[&str]) -> Result<CommandRe
             if args.len() < 4 {
                 emit_command_output(
                     app,
-                    "Usage: /studio replay diff <export_a.json> <export_b.json>",
+                    "用法：/studio replay diff <export_a.json> <export_b.json>",
                 );
                 return Ok(CommandResult::Handled);
             }
@@ -576,7 +576,7 @@ async fn handle_studio_command(app: &mut App, args: &[&str]) -> Result<CommandRe
         }
         _ => emit_command_output(
             app,
-            "Usage: /studio replay [status|verify [path]|diff <export_a.json> <export_b.json>]",
+            "用法：/studio replay [status|verify [path]|diff <export_a.json> <export_b.json>]",
         ),
     }
     Ok(CommandResult::Handled)
