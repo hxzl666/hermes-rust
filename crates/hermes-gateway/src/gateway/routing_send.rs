@@ -254,6 +254,156 @@ mod pending_notice_tests {
             "⚠️ 有 2 条过程消息未能送达。"
         );
     }
+
+    struct FreezeRecordingAdapter {
+        edits: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        sends: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        fail_edit: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl super::PlatformAdapter for FreezeRecordingAdapter {
+        async fn start(&self) -> Result<(), super::GatewayError> {
+            Ok(())
+        }
+        async fn stop(&self) -> Result<(), super::GatewayError> {
+            Ok(())
+        }
+        async fn send_message(
+            &self,
+            _chat_id: &str,
+            text: &str,
+            _parse_mode: Option<super::ParseMode>,
+        ) -> Result<(), super::GatewayError> {
+            self.sends.lock().unwrap().push(text.to_string());
+            Ok(())
+        }
+        async fn edit_message(
+            &self,
+            _chat_id: &str,
+            _message_id: &str,
+            text: &str,
+        ) -> Result<(), super::GatewayError> {
+            self.edits.lock().unwrap().push(text.to_string());
+            if self.fail_edit {
+                return Err(super::GatewayError::SendFailed("fixture".into()));
+            }
+            Ok(())
+        }
+        async fn delete_message(
+            &self,
+            _chat_id: &str,
+            _message_id: &str,
+        ) -> Result<bool, super::GatewayError> {
+            self.sends.lock().unwrap().push("__delete__".to_string());
+            Ok(true)
+        }
+        async fn send_file(
+            &self,
+            _chat_id: &str,
+            _file_path: &str,
+            _caption: Option<&str>,
+        ) -> Result<(), super::GatewayError> {
+            Ok(())
+        }
+        fn is_running(&self) -> bool {
+            true
+        }
+        fn platform_name(&self) -> &str {
+            "freeze-test"
+        }
+    }
+
+    async fn freeze_with_anchor_text(
+        anchor_text: String,
+    ) -> (Vec<String>, Vec<String>, String, String) {
+        freeze_fixture(anchor_text, false, false).await
+    }
+
+    async fn freeze_fixture(
+        anchor_text: String,
+        fail_edit: bool,
+        untracked: bool,
+    ) -> (Vec<String>, Vec<String>, String, String) {
+        let edits = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sends = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let adapter: std::sync::Arc<dyn super::PlatformAdapter> =
+            std::sync::Arc::new(FreezeRecordingAdapter {
+                edits: edits.clone(),
+                sends: sends.clone(),
+                fail_edit,
+            });
+        let mut consumer = crate::stream::StreamConsumer::new(
+            "telegram",
+            "chat1",
+            crate::stream::StreamConfig::default(),
+        );
+        consumer.on_delta("先分析一下。");
+        consumer.mark_edit_success_with_text("42", anchor_text.clone());
+        if untracked {
+            consumer.mark_ambiguous_untracked(anchor_text);
+        }
+        let (delivered, undelivered) = super::Gateway::freeze_stream_segment(
+            &mut consumer,
+            Some(&adapter),
+            "chat1",
+            None,
+            4096,
+            tokio::time::Instant::now() + std::time::Duration::from_secs(5),
+            &mut |_| {},
+        )
+        .await;
+        let edits_out: Vec<String> = edits.lock().unwrap().clone();
+        let sends_out: Vec<String> = sends.lock().unwrap().clone();
+        (edits_out, sends_out, delivered, undelivered)
+    }
+
+    #[tokio::test]
+    async fn freeze_strips_streaming_cursor_from_visible_segment() {
+        // Preview already showed the whole segment plus cursor; freeze must
+        // edit the anchor to the exact cursor-less segment, not skip.
+        let (edits, sends, delivered, undelivered) =
+            freeze_with_anchor_text("先分析一下。 ▉".to_string()).await;
+        assert_eq!(edits, ["先分析一下。"]);
+        assert!(!edits[0].contains('\u{2589}'));
+        assert!(sends.is_empty());
+        assert_eq!(delivered, "先分析一下。");
+        assert!(undelivered.is_empty());
+    }
+
+    #[tokio::test]
+    async fn freeze_cursor_strip_edit_failure_keeps_anchor_no_resend() {
+        // Edit only strips the cursor; failure must not delete the visible
+        // anchor or resend the segment.
+        let (edits, sends, delivered, undelivered) =
+            freeze_fixture("先分析一下。 ▉".to_string(), true, false).await;
+        assert_eq!(edits, ["先分析一下。"]);
+        assert!(sends.is_empty(), "no delete/resend: {sends:?}");
+        assert_eq!(delivered, "先分析一下。");
+        assert!(undelivered.is_empty());
+    }
+
+    #[tokio::test]
+    async fn freeze_untracked_preview_sends_only_remainder() {
+        // Ambiguous preview showed "先分析"; only the unseen remainder is
+        // sent fresh, anchor never edited.
+        let (edits, sends, delivered, undelivered) =
+            freeze_fixture("先分析 ▉".to_string(), false, true).await;
+        assert!(edits.is_empty());
+        assert_eq!(sends, ["一下。"]);
+        assert_eq!(delivered, "先分析一下。");
+        assert!(undelivered.is_empty());
+    }
+
+    #[tokio::test]
+    async fn freeze_skips_edit_when_anchor_already_cursor_less() {
+        let (edits, sends, delivered, undelivered) =
+            freeze_with_anchor_text("先分析一下。".to_string()).await;
+        assert!(edits.is_empty());
+        assert!(sends.is_empty());
+        assert_eq!(delivered, "先分析一下。");
+        assert!(undelivered.is_empty());
+    }
 }
 
 
@@ -573,7 +723,14 @@ impl Gateway {
         let send_text;
         if consumer.untracked_preview() {
             let visible = consumer.visible_prefix();
-            if !visible.is_empty() && segment.starts_with(&visible) {
+            if visible.is_empty() {
+                // Ambiguous preview with no recorded visible text: never
+                // resend the whole segment (it may already be showing);
+                // retain it for final-stage redelivery accounting.
+                consumer.reset_segment();
+                return (String::new(), segment);
+            }
+            if segment.starts_with(&visible) {
                 delivered.push_str(&visible);
                 on_delivered(&visible);
                 send_text = segment[visible.len()..].to_string();
@@ -596,17 +753,43 @@ impl Gateway {
         } else {
             send_text = segment.clone();
         }
-        let mut chunks = crate::stream::split_utf16_chunks(&send_text, max_units);
+        let chunks = crate::stream::split_utf16_chunks(&send_text, max_units);
         if chunks.is_empty() {
+            // Whole segment already visible via an untracked (ambiguous)
+            // preview: we cannot be sure which message shows it, so never
+            // edit or resend — cursor residual accepted.
             consumer.reset_segment();
             return (delivered, String::new());
         }
         let mut undelivered = String::new();
         let mut rest_start = 0usize;
         let mut retain_suffix = false;
-        if let Some(msg_id) = anchor {
-            if consumer.visible_prefix() == segment {
-                // Whole segment already visible: no chunk is resent.
+        // Untracked preview: never edit the anchor to the remainder chunk
+        // (that would overwrite the visible prefix); the remainder is sent
+        // as a fresh message below and the ambiguous preview keeps its
+        // cursor — accepted residual, resending/editing risks duplication.
+        if let Some(msg_id) = anchor.filter(|_| !consumer.untracked_preview()) {
+            if consumer.last_sent_text() == segment && send_text == segment {
+                // Anchor already shows the whole segment cursor-less:
+                // no chunk is resent. (visible_prefix() == segment is not
+                // enough — the anchor may still carry the streaming
+                // cursor, which must be stripped by the edit below.)
+                delivered.push_str(&segment);
+                on_delivered(&segment);
+                rest_start = chunks.len();
+            } else if consumer.visible_prefix() == segment {
+                // Anchor already shows the whole segment; the edit only
+                // strips the streaming cursor. Any outcome (error/timeout)
+                // keeps the visible anchor — never delete+resend here,
+                // an ambiguous delete could lose the visible segment.
+                let budget = remaining().min(Duration::from_secs(3));
+                if !budget.is_zero() {
+                    let _ = tokio::time::timeout(
+                        budget,
+                        adapter.edit_message(chat_id, &msg_id, &segment),
+                    )
+                    .await;
+                }
                 delivered.push_str(&segment);
                 on_delivered(&segment);
                 rest_start = chunks.len();
@@ -635,7 +818,9 @@ impl Gateway {
                         );
                         if !deleted {
                             // Anchor may still show the segment: never send
-                            // a second copy of chunk 0.
+                            // a second copy of chunk 0. The retained anchor
+                            // may keep its streaming cursor — accepted
+                            // residual; the edit already failed once.
                             warn!(chat_id = chat_id, "Anchor delete failed; keeping visible anchor, sending only the unseen remainder");
                             let visible = consumer.visible_prefix();
                             if !visible.is_empty() && chunks[0].starts_with(&visible) {
@@ -1319,6 +1504,11 @@ impl Gateway {
                 }
                 Err(err) => {
                     if consumer.visible_prefix() == response {
+                        // Anchor already shows the full response; the edit
+                        // that would strip a trailing streaming cursor just
+                        // failed. Keep the anchor (cursor residual accepted)
+                        // rather than delete+resend, which could lose the
+                        // visible response if the resend fails.
                         consumer.mark_done();
                         return Ok(());
                     }
